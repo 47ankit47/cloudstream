@@ -11,7 +11,6 @@ import androidx.media3.ui.SubtitleView
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.ui.subtitles.SaveCaptionStyle
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.setSubtitleViewStyle
-import com.lagradost.cloudstream3.utils.SubtitleHelper.fromLanguageToTagIETF
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 enum class SubtitleStatus {
@@ -31,7 +30,7 @@ enum class SubtitleOrigin {
  * @param nameSuffix An extra suffix added to the subtitle to make sure it is unique
  * @param url Url for the subtitle, when EMBEDDED_IN_VIDEO this variable is used as the real backend id
  * @param headers if empty it will use the base onlineDataSource headers else only the specified headers
- * @param languageCode usually, tags such as "en", "es-mx", or "zh-hant-TW". But it could be something like "English 4"
+ * @param languageCode Not guaranteed to follow any standard. Could be something like "English 4" or "en".
  * */
 data class SubtitleData(
     val originalName: String,
@@ -42,23 +41,17 @@ data class SubtitleData(
     val headers: Map<String, String>,
     val languageCode: String?,
 ) {
+    companion object {
+        fun constructName(originalName: String, nameSuffix: String) = "$originalName $nameSuffix"
+    }
+
     /** Internal ID for exoplayer, unique for each link*/
     fun getId(): String {
         return if (origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) url
         else "$url|$name"
     }
 
-    /** Returns true if langCode is the same as the IETF tag */
-    fun matchesLanguageCode(langCode: String): Boolean {
-        return getIETF_tag() == langCode
-    }
-
-    /** Tries hard to figure out a valid IETF tag based on language code and name. Will return null if not found. */
-    fun getIETF_tag(): String? {
-        return fromLanguageToTagIETF(this.languageCode) ?: fromLanguageToTagIETF(this.originalName, halfMatch = true)
-    }
-
-    val name = "$originalName $nameSuffix"
+    val name = constructName(originalName, nameSuffix)
 
     /**
      * Gets the URL, but tries to fix it if it is malformed.
@@ -111,7 +104,7 @@ class PlayerSubtitleHelper {
                 origin = SubtitleOrigin.URL,
                 mimeType = subtitleFile.url.toSubtitleMimeType(),
                 headers = subtitleFile.headers ?: emptyMap(),
-                languageCode = subtitleFile.langTag ?: subtitleFile.lang
+                languageCode = subtitleFile.lang
             )
         }
     }
@@ -129,7 +122,7 @@ class PlayerSubtitleHelper {
     fun setSubStyle(style: SaveCaptionStyle) {
         Log.i(TAG, "SET STYLE = $style")
         subtitleView?.translationY = -style.elevation.toPx.toFloat()
-        setSubtitleViewStyle(subtitleView, style, true)
+        setSubtitleViewStyle(subtitleView, style)
     }
 
     fun initSubtitles(subView: SubtitleView?, subHolder: FrameLayout?, style: SaveCaptionStyle?) {

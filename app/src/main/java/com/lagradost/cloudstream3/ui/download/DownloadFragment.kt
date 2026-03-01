@@ -7,8 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.format.Formatter.formatShortFileSize
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -17,28 +22,23 @@ import androidx.annotation.StringRes
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
-import androidx.fragment.app.activityViewModels
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.ViewModelProvider
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.FragmentDownloadsBinding
 import com.lagradost.cloudstream3.databinding.StreamInputBinding
 import com.lagradost.cloudstream3.isEpisodeBased
-import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.mvvm.observe
-import com.lagradost.cloudstream3.mvvm.observeNullable
-import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup.handleDownloadClick
-import com.lagradost.cloudstream3.ui.download.queue.DownloadQueueViewModel
 import com.lagradost.cloudstream3.ui.player.BasicLink
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.LinkGenerator
 import com.lagradost.cloudstream3.ui.player.OfflinePlaybackHelper.playUri
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
-import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
-import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
@@ -46,7 +46,7 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPres
 import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbar
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.setAppBarNoScrollFlagsOnTV
@@ -54,12 +54,9 @@ import java.net.URI
 
 const val DOWNLOAD_NAVIGATE_TO = "downloadpage"
 
-class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
-    BaseFragment.BindingCreator.Inflate(FragmentDownloadsBinding::inflate)
-) {
-
-    private val downloadViewModel: DownloadViewModel by activityViewModels()
-    private val downloadQueueViewModel: DownloadQueueViewModel by activityViewModels()
+class DownloadFragment : Fragment() {
+    private lateinit var downloadsViewModel: DownloadViewModel
+    private var binding: FragmentDownloadsBinding? = null
 
     private fun View.setLayoutWidth(weight: Long) {
         val param = LinearLayout.LayoutParams(
@@ -72,135 +69,117 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
 
     override fun onDestroyView() {
         activity?.detachBackPressedCallback("Downloads")
+        binding = null
         super.onDestroyView()
     }
 
-    override fun fixLayout(view: View) {
-        fixSystemBarsPadding(
-            view,
-            padBottom = isLandscape(),
-            padLeft = isLayout(TV or EMULATOR)
-        )
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        downloadsViewModel = ViewModelProvider(this)[DownloadViewModel::class.java]
+        val localBinding = FragmentDownloadsBinding.inflate(inflater, container, false)
+        binding = localBinding
+        return localBinding.root
     }
 
-    override fun onBindingCreated(binding: FragmentDownloadsBinding) {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
         hideKeyboard()
-        binding.downloadAppbar.setAppBarNoScrollFlagsOnTV()
-        binding.downloadDeleteAppbar.setAppBarNoScrollFlagsOnTV()
+        binding?.downloadStorageAppbar?.setAppBarNoScrollFlagsOnTV()
+        binding?.downloadDeleteAppbar?.setAppBarNoScrollFlagsOnTV()
 
-        observe(downloadViewModel.headerCards) { cards ->
-            when (cards) {
-                is Resource.Success -> {
-                    (binding.downloadList.adapter as? DownloadAdapter)?.submitList(cards.value)
-                    binding.textNoDownloads.isVisible = cards.value.isEmpty()
-                    binding.downloadLoading.isVisible = false
-                    binding.downloadList.isVisible = true
-                }
-
-                is Resource.Loading -> {
-                    binding.downloadList.isVisible = false
-                    binding.downloadLoading.isVisible = true
-                }
-
-                is Resource.Failure -> {
-                    binding.downloadList.isVisible = true
-                    binding.downloadLoading.isVisible = false
-                }
-            }
+        /**
+         * We never want to retain multi-delete state
+         * when navigating to downloads. Setting this state
+         * immediately can sometimes result in the observer
+         * not being notified in time to update the UI.
+         *
+         * By posting to the main looper, we ensure that this
+         * operation is executed after the view has been fully created
+         * and all initializations are completed, allowing the
+         * observer to properly receive and handle the state change.
+         */
+        Handler(Looper.getMainLooper()).post {
+            downloadsViewModel.setIsMultiDeleteState(false)
         }
 
-        observe(downloadViewModel.availableBytes) {
+        /**
+         * We have to make sure selected items are
+         * cleared here as well so we don't run in an
+         * inconsistent state where selected items do
+         * not match the multi delete state we are in.
+         */
+        downloadsViewModel.clearSelectedItems()
+
+        observe(downloadsViewModel.headerCards) {
+            (binding?.downloadList?.adapter as? DownloadAdapter)?.submitList(it)
+            binding?.downloadLoading?.isVisible = false
+            binding?.textNoDownloads?.isVisible = it.isEmpty()
+        }
+        observe(downloadsViewModel.availableBytes) {
             updateStorageInfo(
-                binding.root.context,
+                view.context,
                 it,
                 R.string.free_storage,
-                binding.downloadFreeTxt,
-                binding.downloadFree
+                binding?.downloadFreeTxt,
+                binding?.downloadFree
             )
         }
-        observe(downloadViewModel.usedBytes) {
+        observe(downloadsViewModel.usedBytes) {
             updateStorageInfo(
-                binding.root.context,
+                view.context,
                 it,
                 R.string.used_storage,
-                binding.downloadUsedTxt,
-                binding.downloadUsed
+                binding?.downloadUsedTxt,
+                binding?.downloadUsed
             )
 
-            val hasBytes = it > 0
-            if (hasBytes) {
-                binding.downloadLoadingBytes.stopShimmer()
-            } else binding.downloadLoadingBytes.startShimmer()
-
-            binding.downloadBytesBar.isVisible = hasBytes
-            binding.downloadLoadingBytes.isGone = hasBytes
+            // Prevent race condition and make sure
+            // we don't display it early
+            if (
+                downloadsViewModel.isMultiDeleteState.value == null ||
+                downloadsViewModel.isMultiDeleteState.value == false
+            ) binding?.downloadStorageAppbar?.isVisible = it > 0
         }
-        observe(downloadViewModel.downloadBytes) {
+        observe(downloadsViewModel.downloadBytes) {
             updateStorageInfo(
-                binding.root.context,
+                view.context,
                 it,
                 R.string.app_storage,
-                binding.downloadAppTxt,
-                binding.downloadApp
+                binding?.downloadAppTxt,
+                binding?.downloadApp
             )
         }
-        observe(downloadQueueViewModel.childCards) { cards ->
-            val size = cards.currentDownloads.size + cards.queue.size
-            val context = binding.root.context
-            val baseText = context.getString(R.string.download_queue)
-            binding.downloadQueueText.text =  if (size > 0) {
-                "$baseText (${cards.currentDownloads.size}/$size)"
-            } else {
-                baseText
-            }
+        observe(downloadsViewModel.selectedBytes) {
+            updateDeleteButton(downloadsViewModel.selectedItemIds.value?.count() ?: 0, it)
         }
-
-        observe(downloadViewModel.selectedBytes) {
-            updateDeleteButton(downloadViewModel.selectedItemIds.value?.count() ?: 0, it)
-        }
-
-        binding.apply {
-            btnDelete.setOnClickListener { view ->
-                downloadViewModel.handleMultiDelete(view.context ?: return@setOnClickListener)
-            }
-
-            btnCancel.setOnClickListener {
-                downloadViewModel.cancelSelection()
-            }
-
-            btnToggleAll.setOnClickListener {
-                val allSelected = downloadViewModel.isAllHeadersSelected()
-                if (allSelected) {
-                    downloadViewModel.clearSelectedItems()
-                } else {
-                    downloadViewModel.selectAllHeaders()
+        observe(downloadsViewModel.isMultiDeleteState) { isMultiDeleteState ->
+            val adapter = binding?.downloadList?.adapter as? DownloadAdapter
+            adapter?.setIsMultiDeleteState(isMultiDeleteState)
+            binding?.downloadDeleteAppbar?.isVisible = isMultiDeleteState
+            if (!isMultiDeleteState) {
+                activity?.detachBackPressedCallback("Downloads")
+                downloadsViewModel.clearSelectedItems()
+                // Prevent race condition and make sure
+                // we don't display it early
+                if (downloadsViewModel.usedBytes.value?.let { it > 0 } == true) {
+                    binding?.downloadStorageAppbar?.isVisible = true
                 }
             }
         }
+        observe(downloadsViewModel.selectedItemIds) {
+            handleSelectedChange(it)
+            updateDeleteButton(it.count(), downloadsViewModel.selectedBytes.value ?: 0L)
 
-        observeNullable(downloadViewModel.selectedItemIds) { selection ->
-            val isMultiDeleteState = selection != null
-            val adapter = binding.downloadList.adapter as? DownloadAdapter
-            adapter?.setIsMultiDeleteState(isMultiDeleteState)
-            binding.downloadDeleteAppbar.isVisible = isMultiDeleteState
-            binding.downloadAppbar.isGone = isMultiDeleteState
+            binding?.btnDelete?.isVisible = it.isNotEmpty()
+            binding?.selectItemsText?.isVisible = it.isEmpty()
 
-            if (selection == null) {
-                activity?.detachBackPressedCallback("Downloads")
-                return@observeNullable
-            }
-            activity?.attachBackPressedCallback("Downloads") {
-                downloadViewModel.cancelSelection()
-            }
-            updateDeleteButton(selection.count(), downloadViewModel.selectedBytes.value ?: 0L)
-
-            binding.btnDelete.isVisible = selection.isNotEmpty()
-            binding.selectItemsText.isVisible = selection.isEmpty()
-
-            val allSelected = downloadViewModel.isAllHeadersSelected()
+            val allSelected = downloadsViewModel.isAllSelected()
             if (allSelected) {
-                binding.btnToggleAll.setText(R.string.deselect_all)
-            } else binding.btnToggleAll.setText(R.string.select_all)
+                binding?.btnToggleAll?.setText(R.string.deselect_all)
+            } else binding?.btnToggleAll?.setText(R.string.select_all)
         }
 
         val adapter = DownloadAdapter(
@@ -208,29 +187,29 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             { click ->
                 if (click.action == DOWNLOAD_ACTION_DELETE_FILE) {
                     context?.let { ctx ->
-                        downloadViewModel.handleSingleDelete(ctx, click.data.id)
+                        downloadsViewModel.handleSingleDelete(ctx, click.data.id)
                     }
                 } else handleDownloadClick(click)
             },
             { itemId, isChecked ->
                 if (isChecked) {
-                    downloadViewModel.addSelected(itemId)
-                } else downloadViewModel.removeSelected(itemId)
+                    downloadsViewModel.addSelected(itemId)
+                } else downloadsViewModel.removeSelected(itemId)
             }
         )
 
-        binding.downloadList.apply {
+        binding?.downloadList?.apply {
             setHasFixedSize(true)
             setItemViewCacheSize(20)
             this.adapter = adapter
             setLinearListLayout(
                 isHorizontal = false,
                 nextRight = FOCUS_SELF,
-                nextDown = R.id.download_queue_button,
+                nextDown = FOCUS_SELF,
             )
         }
 
-        binding.apply {
+        binding?.apply {
             openLocalVideoButton.apply {
                 isGone = isLayout(TV)
                 setOnClickListener { openLocalVideo() }
@@ -239,25 +218,16 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 isGone = isLayout(TV)
                 setOnClickListener { showStreamInputDialog(it.context) }
             }
-
-            downloadQueueButton.setOnClickListener {
-                activity?.navigate(R.id.action_navigation_global_to_navigation_download_queue)
-            }
-
-            downloadStreamButtonTv.isFocusableInTouchMode = isLayout(TV)
-            downloadAppbar.isFocusableInTouchMode = isLayout(TV)
-
-            downloadStreamButtonTv.setOnClickListener { showStreamInputDialog(it.context) }
-            steamImageviewHolder.isVisible = isLayout(TV)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            binding.downloadList.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            binding?.downloadList?.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 handleScroll(scrollY - oldScrollY)
             }
         }
 
-        context?.let { downloadViewModel.updateHeaderList(it) }
+        context?.let { downloadsViewModel.updateHeaderList(it) }
+        fixPaddingStatusbar(binding?.downloadRoot)
     }
 
     private fun handleItemClick(click: DownloadHeaderClickEvent) {
@@ -276,6 +246,40 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             DOWNLOAD_ACTION_LOAD_RESULT -> {
                 activity?.loadResult(click.data.url, click.data.apiName, click.data.name)
             }
+        }
+    }
+
+    private fun handleSelectedChange(selected: MutableSet<Int>) {
+        if (selected.isNotEmpty()) {
+            binding?.downloadDeleteAppbar?.isVisible = true
+            binding?.downloadStorageAppbar?.isVisible = false
+            activity?.attachBackPressedCallback("Downloads") {
+                downloadsViewModel.setIsMultiDeleteState(false)
+            }
+
+            binding?.btnDelete?.setOnClickListener {
+                context?.let { ctx ->
+                    downloadsViewModel.handleMultiDelete(ctx)
+                }
+            }
+
+            binding?.btnCancel?.setOnClickListener {
+                downloadsViewModel.setIsMultiDeleteState(false)
+            }
+
+            binding?.btnToggleAll?.setOnClickListener {
+                val allSelected = downloadsViewModel.isAllSelected()
+                val adapter = binding?.downloadList?.adapter as? DownloadAdapter
+                if (allSelected) {
+                    adapter?.notifySelectionStates()
+                    downloadsViewModel.clearSelectedItems()
+                } else {
+                    adapter?.notifyAllSelected()
+                    downloadsViewModel.selectAllItems()
+                }
+            }
+
+            downloadsViewModel.setIsMultiDeleteState(true)
         }
     }
 
@@ -380,7 +384,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        val selectedVideoUri = result.data?.data ?: return@registerForActivityResult
+        val selectedVideoUri = result?.data?.data ?: return@registerForActivityResult
         playUri(activity ?: return@registerForActivityResult, selectedVideoUri)
     }
 }

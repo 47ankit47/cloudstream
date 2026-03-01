@@ -1,8 +1,11 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.annotation.StringRes
 import androidx.core.view.children
@@ -16,20 +19,17 @@ import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.MainSettingsBinding
 import com.lagradost.cloudstream3.mvvm.logError
-import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.AuthRepo
-import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.errorProfilePic
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
-import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.UIHelper
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
@@ -40,10 +40,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import com.lagradost.cloudstream3.ui.account.AccountHelper.logoutUser
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lagradost.cloudstream3.AuthManager
+import android.net.Uri
 
-class SettingsFragment : BaseFragment<MainSettingsBinding>(
-    BaseFragment.BindingCreator.Inflate(MainSettingsBinding::inflate)
-) {
+class SettingsFragment : Fragment() {
     companion object {
         fun PreferenceFragmentCompat?.getPref(id: Int): Preference? {
             if (this == null) return null
@@ -125,6 +127,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                     }
                 }
             }
+            UIHelper.fixPaddingStatusbar(settingsToolbar)
         }
 
         fun Fragment?.setUpToolbar(@StringRes title: Int) {
@@ -137,20 +140,11 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                     setNavigationIcon(R.drawable.ic_baseline_arrow_back_24)
                     children.firstOrNull { it is ImageView }?.tag = getString(R.string.tv_no_focus_tag)
                     setNavigationOnClickListener {
-                        safe { activity?.onBackPressedDispatcher?.onBackPressed() }
+                        activity?.onBackPressedDispatcher?.onBackPressed()
                     }
                 }
             }
-        }
-
-        fun Fragment.setSystemBarsPadding() {
-            view?.let {
-                fixSystemBarsPadding(
-                    it,
-                    padLeft = isLayout(TV or EMULATOR),
-                    padBottom = isLandscape()
-                )
-            }
+            UIHelper.fixPaddingStatusbar(settingsToolbar)
         }
 
         fun getFolderSize(dir: File): Long {
@@ -168,18 +162,41 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
         }
     }
 
-    override fun fixLayout(view: View) {
-        fixSystemBarsPadding(
-            view,
-            padBottom = isLandscape(),
-            padLeft = isLayout(TV or EMULATOR)
-        )
+    override fun onDestroyView() {
+        binding = null
+        super.onDestroyView()
     }
 
-    override fun onBindingCreated(binding: MainSettingsBinding) {
+    var binding: MainSettingsBinding? = null
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View {
+        val localBinding = MainSettingsBinding.inflate(inflater, container, false)
+        binding = localBinding
+        return localBinding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         fun navigate(id: Int) {
             activity?.navigate(id, Bundle())
         }
+
+        //MYAPP
+        // Find Logout Button from View Binding
+        binding?.btnLogoutSettings?.setOnClickListener {
+            AuthManager.logoutUser(requireActivity())
+        }
+
+        // VPN Button Action
+        binding?.btnVpnSettings?.setOnClickListener {
+            openProtonVPN()
+        }
+
+
+
 
         /** used to debug leaks
         showToast(activity,"${VideoDownloadManager.downloadStatusEvent.size} :
@@ -190,13 +207,13 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                 val login = syncApi.authUser()
                 val pic = login?.profilePicture ?: continue
 
-                binding.settingsProfilePic.let { imageView ->
+                binding?.settingsProfilePic?.let { imageView ->
                     imageView.loadImage(pic) {
                         // Fallback to random error drawable
                         error { getImageFromDrawable(context ?: return@error null, errorProfilePic) }
                     }
                 }
-                binding.settingsProfileText.text = login.name
+                binding?.settingsProfileText?.text = login.name
                 return true // sync profile exists
             }
             return false // not syncing
@@ -215,11 +232,11 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                 null
             }
 
-            binding.settingsProfilePic.loadImage(currentAccount?.image)
-            binding.settingsProfileText.text = currentAccount?.name
+            binding?.settingsProfilePic?.loadImage(currentAccount?.image)
+            binding?.settingsProfileText?.text = currentAccount?.name
         }
 
-        binding.apply {
+        binding?.apply {
             listOf(
                 settingsGeneral to R.id.action_navigation_global_to_navigation_settings_general,
                 settingsPlayer to R.id.action_navigation_global_to_navigation_settings_player,
@@ -246,18 +263,32 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
             }
         }
 
-        val appVersion = BuildConfig.VERSION_NAME
+        val appVersion = getString(R.string.app_version)
         val commitInfo = getString(R.string.commit_hash)
         val buildTimestamp = SimpleDateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.LONG,
             Locale.getDefault()
         ).apply { timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(BuildConfig.BUILD_DATE)).replace("UTC", "")
 
-        binding.appVersion.text = appVersion
-        binding.buildDate.text = buildTimestamp
-        binding.appVersionInfo.setOnLongClickListener {
+        binding?.buildDate?.text = buildTimestamp
+        binding?.appVersionInfo?.setOnLongClickListener {
             clipboardHelper(txt(R.string.extension_version), "$appVersion $commitInfo $buildTimestamp")
             true
+        }
+    }
+
+    private fun openProtonVPN() {
+        try {
+            val intent = requireContext().packageManager.getLaunchIntentForPackage("ch.protonvpn.android")
+            if (intent != null) {
+                requireContext().startActivity(intent)
+            } else {
+                // Redirect to Play Store if ProtonVPN is not installed
+                val playStoreIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=ch.protonvpn.android"))
+                requireContext().startActivity(playStoreIntent)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 }

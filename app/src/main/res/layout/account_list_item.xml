@@ -6,11 +6,11 @@
     android:id="@+id/card_view"
     android:layout_width="110dp"
     android:layout_height="110dp"
-    android:layout_margin="10dp"
     android:animateLayoutChanges="true"
-    android:backgroundTint="@color/primaryGrayBackground"
-    android:focusable="true"
+    android:backgroundTint="?attr/primaryGrayBackground"
     android:foreground="?attr/selectableItemBackground"
+    android:layout_margin="10dp"
+    android:focusable="true"
     app:cardCornerRadius="@dimen/rounded_image_radius"
     app:layout_constraintBottom_toBottomOf="parent"
     app:layout_constraintDimensionRatio="1"
@@ -42,7 +42,6 @@
         android:layout_margin="4dp"
         android:src="@drawable/video_locked"
         android:visibility="gone"
-        app:tint="@color/textColor"
         tools:visibility="visible" />
 
     <TextView
@@ -52,8 +51,6 @@
         android:layout_gravity="center"
         android:gravity="center"
         android:padding="10dp"
-        android:textColor="@color/textColor"
-        android:textSize="16sp"
-        tools:text="Hello World!" />
+        android:textSize="16sp" />
 
 </androidx.cardview.widget.CardView>

@@ -21,7 +21,7 @@ import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
+import com.lagradost.cloudstream3.AcraApplication.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
@@ -39,6 +39,13 @@ import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.showInputMethod
+
+/*APP*/
+import android.content.Intent
+import com.lagradost.cloudstream3.LoginActivity
+import okhttp3.*
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 
 object AccountHelper {
     fun showAccountEditDialog(
@@ -208,6 +215,58 @@ object AccountHelper {
                 sheetBinding.cancelBtt.setOnClickListener({
                     bottomSheetDialog.dismissSafe()
                 })
+            }
+        })
+    }
+
+    //MYAPP
+    fun logoutUser(activity: Activity, builder: BottomSheetDialog) {
+        val sharedPreferences = activity.getSharedPreferences("user_prefs", Context.MODE_PRIVATE)
+        val username = sharedPreferences.getString("saved_username", null)
+
+        if (username.isNullOrEmpty()) {
+            Toast.makeText(activity, "No user logged in!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val logoutUrl =
+            "https://netleak.nl/app/wp-json/jwt-auth/v1/admin-reset-device?token=resetdevice@47&username=$username"
+
+        val request = Request.Builder()
+            .url(logoutUrl)
+            .post("".toRequestBody(null)) // Empty body request
+            .build()
+
+        OkHttpClient().newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Logout failed: ${e.message}", Toast.LENGTH_SHORT)
+                        .show()
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                activity.runOnUiThread {
+                    if (response.isSuccessful) {
+                        // ✅ Clear local session
+                        sharedPreferences.edit().clear().apply()
+
+                        Toast.makeText(activity, "Logged out successfully!", Toast.LENGTH_SHORT)
+                            .show()
+
+                        // ✅ Close the Bottom Sheet
+                        builder.dismiss()
+
+                        // ✅ Redirect to Login Screen
+                        val intent = Intent(activity, LoginActivity::class.java)
+                        intent.flags =
+                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        activity.startActivity(intent)
+                    } else {
+                        Toast.makeText(activity, "Logout failed. Try again!", Toast.LENGTH_SHORT)
+                            .show()
+                    }
+                }
             }
         })
     }
@@ -392,6 +451,7 @@ object AccountHelper {
 
         activity.observe(viewModel.accounts) { liveAccounts ->
             recyclerView.adapter = AccountAdapter(
+                liveAccounts,
                 accountSelectCallback = { account ->
                     viewModel.handleAccountSelect(account, activity)
                     builder.dismissSafe()
@@ -399,9 +459,7 @@ object AccountHelper {
                 accountCreateCallback = { viewModel.handleAccountUpdate(it, activity) },
                 accountEditCallback = { viewModel.handleAccountUpdate(it, activity) },
                 accountDeleteCallback = { viewModel.handleAccountDelete(it, activity) }
-            ).apply {
-                submitList(liveAccounts)
-            }
+            )
 
             activity.observe(viewModel.selectedKeyIndex) { selectedKeyIndex ->
                 // Scroll to current account (which is focused by default)
@@ -409,5 +467,7 @@ object AccountHelper {
                 layoutManager.scrollToPositionWithOffset(selectedKeyIndex, 0)
             }
         }
+
+
     }
 }

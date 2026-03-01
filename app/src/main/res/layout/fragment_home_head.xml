@@ -30,21 +30,20 @@
             android:id="@+id/home_padding"
             android:layout_width="match_parent"
             android:layout_height="50dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="0dp">
-
+            android:gravity="center"
+            android:orientation="horizontal">
 
             <androidx.appcompat.widget.SearchView
                 android:id="@+id/home_search"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
+                android:layout_gravity="center_vertical"
+                android:layout_marginEnd="50dp"
                 android:editTextColor="@color/white"
                 android:gravity="center_vertical"
                 android:iconifiedByDefault="true"
-                android:nextFocusRight="@id/home_head_profile_padding"
+                android:nextFocusRight="@id/home_preview_switch_account"
+
                 android:padding="0dp"
                 android:textColor="@color/white"
                 android:textColorHint="@color/white"
@@ -55,36 +54,18 @@
                 app:searchIcon="@drawable/search_icon"
                 tools:ignore="RtlSymmetry" />
 
-            <LinearLayout
-                android:id="@+id/home_head_profile_padding"
+            <ImageView
+                android:id="@+id/home_preview_switch_account"
+
                 android:layout_width="50dp"
-                android:layout_height="50dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="@drawable/rounded_select_ripple"
-                android:gravity="center"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:layout_marginStart="-50dp"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/account"
                 android:nextFocusLeft="@id/home_search"
-                android:orientation="horizontal">
-
-                <androidx.cardview.widget.CardView
-                    android:id="@+id/home_head_profile_card"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_gravity="center"
-                    android:background="@color/transparent"
-                    android:focusable="true"
-                    android:foreground="@drawable/outline_big_15_gray"
-                    app:cardCornerRadius="20dp">
-
-                    <ImageView
-                        android:id="@+id/home_head_profile_pic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:contentDescription="@string/account"
-                        android:scaleType="centerCrop"
-                        tools:src="@drawable/profile_bg_orange" />
-                </androidx.cardview.widget.CardView>
-            </LinearLayout>
+                android:padding="10dp"
+                android:src="@drawable/ic_outline_account_circle_24" />
         </LinearLayout>
 
         <!--
@@ -113,43 +94,43 @@
             android:gravity="center"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/home_preview_bookmark"
-                android:layout_width="70dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginStart="25dp"
-                android:layout_marginEnd="25dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:gravity="center"
-                android:text="@string/none"
-                android:textColor="?attr/white"
-                app:drawableTint="?attr/white"
-                app:drawableTopCompat="@drawable/ic_baseline_add_24"
-                app:tint="?attr/white" />
+                <TextView
+                    android:id="@+id/home_preview_bookmark"
+                    android:layout_width="70dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="25dp"
+                    android:layout_marginEnd="25dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:text="@string/none"
+                    android:textColor="?attr/white"
+                    app:drawableTint="?attr/white"
+                    app:drawableTopCompat="@drawable/ic_baseline_add_24"
+                    app:tint="?attr/white" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/home_preview_play"
-                style="@style/WhiteButton"
-                android:layout_width="wrap_content"
-                android:layout_gravity="center"
-                android:text="@string/home_play"
-                app:icon="@drawable/ic_baseline_play_arrow_24" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/home_preview_play"
+                    style="@style/WhiteButton"
+                    android:layout_width="wrap_content"
+                    android:layout_gravity="center"
+                    android:text="@string/home_play"
+                    app:icon="@drawable/ic_baseline_play_arrow_24" />
 
-            <TextView
-                android:id="@+id/home_preview_info"
-                android:layout_width="70dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginStart="25dp"
-                android:layout_marginEnd="25dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:gravity="center"
-                android:text="@string/home_info"
-                android:textColor="?attr/white"
-                app:drawableTint="?attr/white"
-                app:drawableTopCompat="@drawable/ic_outline_info_24"
-                app:tint="?attr/white" />
+                <TextView
+                    android:id="@+id/home_preview_info"
+                    android:layout_width="70dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="25dp"
+                    android:layout_marginEnd="25dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:text="@string/home_info"
+                    android:textColor="?attr/white"
+                    app:drawableTint="?attr/white"
+                    app:drawableTopCompat="@drawable/ic_outline_info_24"
+                    app:tint="?attr/white" />
 
         </LinearLayout>
 
@@ -159,40 +140,19 @@
         android:id="@+id/alternative_account_padding"
         android:layout_width="match_parent"
         android:layout_height="50dp"
-        android:gravity="end"
-        android:orientation="horizontal"
-        android:paddingHorizontal="0dp">
+        android:gravity="right"
+        android:orientation="horizontal">
 
-        <LinearLayout
-            android:id="@+id/alternate_home_head_profile_padding"
+        <ImageView
+            android:id="@+id/alternative_switch_account"
             android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="@drawable/rounded_select_ripple"
-            android:gravity="center"
-            android:nextFocusLeft="@id/home_search"
-            android:orientation="horizontal">
-
-            <androidx.cardview.widget.CardView
-                android:id="@+id/alternate_home_head_profile_card"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
-                android:layout_gravity="center"
-                android:background="@color/transparent"
-                android:focusable="true"
-                android:foreground="@drawable/outline_big_15_gray"
-                app:cardCornerRadius="20dp">
-
-                <ImageView
-                    android:id="@+id/alternate_home_head_profile_pic"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription="@string/account"
-                    android:scaleType="centerCrop"
-                    tools:src="@drawable/profile_bg_orange" />
-            </androidx.cardview.widget.CardView>
-        </LinearLayout>
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:layout_marginStart="-50dp"
+            android:foreground="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/account"
+            android:padding="10dp"
+            android:src="@drawable/ic_outline_account_circle_24" />
     </LinearLayout>
 
 

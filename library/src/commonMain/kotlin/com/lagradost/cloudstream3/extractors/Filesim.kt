@@ -6,9 +6,7 @@ import com.lagradost.cloudstream3.utils.*
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.network.WebViewResolver
 
-class Multimoviesshg : Filesim() {
-    override var mainUrl = "https://multimoviesshg.com"
-}
+
 
 class Guccihide : Filesim() {
     override val name = "Guccihide"
@@ -23,6 +21,11 @@ class Ahvsh : Filesim() {
 class Moviesm4u : Filesim() {
     override val mainUrl = "https://moviesm4u.com"
     override val name = "Moviesm4u"
+}
+
+class FileMoonIn : Filesim() {
+    override val mainUrl = "https://filemoon.in"
+    override val name = "FileMoon"
 }
 
 class StreamhideTo : Filesim() {

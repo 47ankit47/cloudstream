@@ -4,13 +4,17 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
+import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.core.view.isVisible
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.FragmentEasterEggMonkeBinding
@@ -22,9 +26,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
-    BaseFragment.BindingCreator.Inflate(FragmentEasterEggMonkeBinding::inflate)
-) {
+class EasterEggMonkeFragment : Fragment() {
+
+    private var _binding: FragmentEasterEggMonkeBinding? = null
+    private val binding get() = _binding!!
 
     // planet of monks
     private val monkeys: List<Int> = listOf(
@@ -46,20 +51,27 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
     private val activeMonkeys = mutableListOf<ImageView>()
     private var spawningJob: Job? = null
 
-    override fun fixLayout(view: View) = Unit
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentEasterEggMonkeBinding.inflate(layoutInflater)
+        return binding.root
+    }
 
-    override fun onBindingCreated(binding: FragmentEasterEggMonkeBinding) {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
         activity?.hideSystemUI()
         spawningJob = lifecycleScope.launch {
             delay(1000)
             while (isActive) {
-                spawnMonkey(binding)
+                spawnMonkey()
                 delay(500)
             }
         }
     }
 
-    private fun spawnMonkey(binding: FragmentEasterEggMonkeBinding) {
+    private fun spawnMonkey() {
         val newMonkey = ImageView(context ?: return).apply {
             setImageResource(monkeys.random())
             isVisible = true
@@ -90,12 +102,12 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
         }
 
         @SuppressLint("ClickableViewAccessibility")
-        newMonkey.setOnTouchListener { view, event -> handleTouch(view, event, binding) }
+        newMonkey.setOnTouchListener { view, event -> handleTouch(view, event) }
 
-        startFloatingAnimation(newMonkey, binding)
+        startFloatingAnimation(newMonkey)
     }
 
-    private fun startFloatingAnimation(monkey: ImageView, binding: FragmentEasterEggMonkeBinding) {
+    private fun startFloatingAnimation(monkey: ImageView) {
         val floatUpAnimator = ObjectAnimator.ofFloat(
             monkey, View.TRANSLATION_Y, monkey.y, -monkey.height.toFloat()
         ).apply {
@@ -105,8 +117,11 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
 
         floatUpAnimator.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
-                binding.frame.removeView(monkey)
-                activeMonkeys.remove(monkey)
+                // necessary check because binding becomes null but monkes are still moving until onDestroy()
+                if (_binding != null) {
+                    binding.frame.removeView(monkey)
+                    activeMonkeys.remove(monkey)
+                }
             }
         })
 
@@ -114,11 +129,7 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
         monkey.tag = floatUpAnimator
     }
 
-    private fun handleTouch(
-        view: View,
-        event: MotionEvent,
-        binding: FragmentEasterEggMonkeBinding
-    ): Boolean {
+    private fun handleTouch(view: View, event: MotionEvent): Boolean {
         val monkey = view as ImageView
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
@@ -132,17 +143,17 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
                 monkey.y = event.rawY - monkey.height / 2
 
                 // Check if monkey touches the screen edge
-                if (isTouchingEdge(monkey, binding)) {
-                    removeMonkey(monkey, binding)
+                if (isTouchingEdge(monkey)) {
+                    removeMonkey(monkey)
                 }
                 return true
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (isTouchingEdge(monkey, binding)) {
-                    removeMonkey(monkey, binding)
+                if (isTouchingEdge(monkey)) {
+                    removeMonkey(monkey)
                 } else {
-                    startFloatingAnimation(monkey, binding)
+                    startFloatingAnimation(monkey)
                 }
                 return true
             }
@@ -150,12 +161,12 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
         return false
     }
 
-    private fun isTouchingEdge(monkey: ImageView, binding: FragmentEasterEggMonkeBinding): Boolean {
+    private fun isTouchingEdge(monkey: ImageView): Boolean {
         return monkey.x <= 0 || monkey.x + monkey.width >= binding.frame.width ||
                 monkey.y <= 0 || monkey.y + monkey.height >= binding.frame.height
     }
 
-    private fun removeMonkey(monkey: ImageView, binding: FragmentEasterEggMonkeBinding) {
+    private fun removeMonkey(monkey: ImageView) {
         // Fade out and remove the monkey
         ObjectAnimator.ofFloat(monkey, View.ALPHA, 1f, 0f).apply {
             duration = 300
@@ -173,5 +184,6 @@ class EasterEggMonkeFragment : BaseFragment<FragmentEasterEggMonkeBinding>(
         super.onDestroyView()
         activity?.showSystemUI()
         spawningJob?.cancel()
+        _binding = null
     }
 }

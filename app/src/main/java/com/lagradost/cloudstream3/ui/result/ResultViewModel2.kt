@@ -11,40 +11,30 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lagradost.cloudstream3.*
-import com.lagradost.cloudstream3.actions.AlwaysAskAction
-import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.APIHolder.unixTime
 import com.lagradost.cloudstream3.APIHolder.unixTimeMS
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.AcraApplication.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.getCastSession
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
-import com.lagradost.cloudstream3.LoadResponse.Companion.getKitsuId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.LoadResponse.Companion.isMovie
 import com.lagradost.cloudstream3.LoadResponse.Companion.readIdFromString
+import com.lagradost.cloudstream3.actions.AlwaysAskAction
+import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.metaproviders.SyncRedirector
-import com.lagradost.cloudstream3.mvvm.Resource
-import com.lagradost.cloudstream3.mvvm.debugAssert
-import com.lagradost.cloudstream3.mvvm.debugException
-import com.lagradost.cloudstream3.mvvm.launchSafe
-import com.lagradost.cloudstream3.mvvm.logError
-import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.mvvm.safeApiCall
-import com.lagradost.cloudstream3.runAllAsync
-import com.lagradost.cloudstream3.sortUrls
+import com.lagradost.cloudstream3.mvvm.*
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.secondsToReadable
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.WatchType
-import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
+import com.lagradost.cloudstream3.ui.download.DOWNLOAD_NAVIGATE_TO
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.IGenerator
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_ALL
@@ -54,6 +44,8 @@ import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAction
+import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
+import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
@@ -63,13 +55,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.ioWork
 import com.lagradost.cloudstream3.utils.Coroutines.ioWorkSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
-import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
-import com.lagradost.cloudstream3.utils.DataStore
-import com.lagradost.cloudstream3.utils.DataStore.editor
-import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.utils.DataStore.setKey
-import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.DataStoreHelper.deleteBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites
@@ -95,30 +81,8 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.setResultWatchState
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setSubscribedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setVideoWatchState
 import com.lagradost.cloudstream3.utils.DataStoreHelper.updateSubscribedData
-import com.lagradost.cloudstream3.utils.Editor
-import com.lagradost.cloudstream3.utils.ExtractorLink
-import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.FillerEpisodeCheck
-import com.lagradost.cloudstream3.utils.INFER_TYPE
-import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
-import com.lagradost.cloudstream3.utils.UiText
-import com.lagradost.cloudstream3.utils.VIDEO_WATCH_STATE
-import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.sanitizeFilename
-import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadEpisodeMetadata
-import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
-import com.lagradost.cloudstream3.utils.downloader.DownloadUtils.downloadSubtitle
-import com.lagradost.cloudstream3.utils.loadExtractor
-import com.lagradost.cloudstream3.utils.newExtractorLink
-import com.lagradost.cloudstream3.utils.txt
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import java.util.concurrent.TimeUnit
 
 /** This starts at 1 */
@@ -151,7 +115,6 @@ data class ResultData(
 
     val posterImage: String?,
     val posterBackgroundImage: String?,
-    val logoUrl: String?,
     val plotText: UiText,
     val apiName: UiText,
     val ratingText: UiText?,
@@ -277,7 +240,6 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
                 plot!!
             ),
         backgroundPosterUrl = backgroundPosterUrl,
-        logoUrl = logoUrl,
         title = name,
         typeText = txt(
             when (type) {
@@ -371,7 +333,6 @@ data class ResumeWatchingStatus(
 data class LinkLoadingResult(
     val links: List<ExtractorLink>,
     val subs: List<SubtitleData>,
-    val syncData: HashMap<String, String>
 )
 
 sealed class SelectPopup {
@@ -422,7 +383,7 @@ fun SelectPopup.getOptions(context: Context): List<String> {
 }
 
 data class ExtractedTrailerData(
-    var mirros: List<Pair<ExtractorLink,String>>,//Pair of extracted trailer link and original trailer link
+    var mirros: List<ExtractorLink>,
     var subtitles: List<SubtitleFile> = emptyList(),
 )
 
@@ -557,29 +518,6 @@ class ResultViewModel2 : ViewModel() {
             return this?.firstOrNull { it.season == season }
         }
 
-        fun seasonToTxt(seasonData: SeasonData?, season: Int?): UiText? {
-            if (season == 0) {
-                return txt(R.string.no_season)
-            }
-
-            // If displaySeason is null then only show the name!
-            return if (seasonData?.name != null && seasonData.displaySeason == null) {
-                txt(seasonData.name)
-            } else {
-                val suffix = seasonData?.name?.let { " $it" } ?: ""
-                txt(
-                    R.string.season_format,
-                    txt(R.string.season),
-                    seasonData?.displaySeason ?: season,
-                    suffix
-                )
-            }
-        }
-
-        private fun List<SeasonData>?.getSeasonTxt(season: Int?): UiText? =
-            seasonToTxt(getSeason(season), season)
-
-
         private fun filterName(name: String?): String? {
             if (name == null) return null
             Regex("^[eE]pisode [0-9]*(.*)").find(name)?.groupValues?.get(1)?.let {
@@ -697,6 +635,226 @@ class ResultViewModel2 : ViewModel() {
 
                 index to list
             }.toMap()
+        }
+
+        private fun downloadSubtitle(
+            context: Context?,
+            link: ExtractorSubtitleLink,
+            fileName: String,
+            folder: String
+        ) {
+            ioSafe {
+                VideoDownloadManager.downloadThing(
+                    context ?: return@ioSafe,
+                    link,
+                    "$fileName ${link.name}",
+                    folder,
+                    if (link.url.contains(".srt")) "srt" else "vtt",
+                    false,
+                    null, createNotificationCallback = {}
+                )
+            }
+        }
+
+        private fun getFolder(currentType: TvType, titleName: String): String {
+            return if (currentType.isEpisodeBased()) {
+                val sanitizedFileName = VideoDownloadManager.sanitizeFilename(titleName)
+                "${currentType.getFolderPrefix()}/$sanitizedFileName"
+            } else currentType.getFolderPrefix()
+        }
+
+        private fun downloadSubtitle(
+            context: Context?,
+            link: SubtitleData,
+            meta: VideoDownloadManager.DownloadEpisodeMetadata,
+        ) {
+            context?.let { ctx ->
+                val fileName = VideoDownloadManager.getFileName(ctx, meta)
+                val folder = getFolder(meta.type ?: return, meta.mainName)
+                downloadSubtitle(
+                    ctx,
+                    ExtractorSubtitleLink(link.name, link.url, "", link.headers),
+                    fileName,
+                    folder
+                )
+            }
+        }
+
+        fun startDownload(
+            context: Context?,
+            episode: ResultEpisode,
+            currentIsMovie: Boolean,
+            currentHeaderName: String,
+            currentType: TvType,
+            currentPoster: String?,
+            apiName: String,
+            parentId: Int,
+            url: String,
+            links: List<ExtractorLink>,
+            subs: List<SubtitleData>?
+        ) {
+            try {
+                if (context == null) return
+
+                val meta =
+                    getMeta(
+                        episode,
+                        currentHeaderName,
+                        apiName,
+                        currentPoster,
+                        currentIsMovie,
+                        currentType
+                    )
+
+                val folder = getFolder(currentType, currentHeaderName)
+
+                val src = "$DOWNLOAD_NAVIGATE_TO/$parentId" // url ?: return@let
+
+                // SET VISUAL KEYS
+                setKey(
+                    DOWNLOAD_HEADER_CACHE,
+                    parentId.toString(),
+                    VideoDownloadHelper.DownloadHeaderCached(
+                        apiName = apiName,
+                        url = url,
+                        type = currentType,
+                        name = currentHeaderName,
+                        poster = currentPoster,
+                        id = parentId,
+                        cacheTime = System.currentTimeMillis(),
+                    )
+                )
+
+                setKey(
+                    DataStore.getFolderName(
+                        DOWNLOAD_EPISODE_CACHE,
+                        parentId.toString()
+                    ), // 3 deep folder for faster acess
+                    episode.id.toString(),
+                    VideoDownloadHelper.DownloadEpisodeCached(
+                        name = episode.name,
+                        poster = episode.poster,
+                        episode = episode.episode,
+                        season = episode.season,
+                        id = episode.id,
+                        parentId = parentId,
+                        score = episode.score,
+                        description = episode.description,
+                        cacheTime = System.currentTimeMillis(),
+                    )
+                )
+
+                // DOWNLOAD VIDEO
+                VideoDownloadManager.downloadEpisodeUsingWorker(
+                    context,
+                    src,//url ?: return,
+                    folder,
+                    meta,
+                    links
+                )
+
+                // 1. Checks if the lang should be downloaded
+                // 2. Makes it into the download format
+                // 3. Downloads it as a .vtt file
+                val downloadList = SubtitlesFragment.getDownloadSubsLanguageISO639_1()
+                subs?.let { subsList ->
+                    subsList.filter {
+                        downloadList.contains(
+                            SubtitleHelper.fromLanguageToTwoLetters(
+                                it.name,
+                                true
+                            )
+                        )
+                    }
+                        .map { ExtractorSubtitleLink(it.name, it.url, "", it.headers) }.take(3)
+                        .forEach { link ->
+                            val fileName = VideoDownloadManager.getFileName(context, meta)
+                            downloadSubtitle(context, link, fileName, folder)
+                        }
+                }
+            } catch (e: Exception) {
+                logError(e)
+            }
+        }
+
+        suspend fun downloadEpisode(
+            activity: Activity?,
+            episode: ResultEpisode,
+            currentIsMovie: Boolean,
+            currentHeaderName: String,
+            currentType: TvType,
+            currentPoster: String?,
+            apiName: String,
+            parentId: Int,
+            url: String,
+        ) {
+            ioSafe {
+                val generator = RepoLinkGenerator(listOf(episode))
+                val currentLinks = mutableSetOf<ExtractorLink>()
+                val currentSubs = mutableSetOf<SubtitleData>()
+                generator.generateLinks(
+                    clearCache = false,
+                    allowedTypes = LOADTYPE_INAPP_DOWNLOAD,
+                    callback = {
+                        it.first?.let { link ->
+                            currentLinks.add(link)
+                        }
+                    },
+                    subtitleCallback = { sub ->
+                        currentSubs.add(sub)
+                    })
+
+                if (currentLinks.isEmpty()) {
+                    main {
+                        showToast(
+                            R.string.no_links_found_toast,
+                            Toast.LENGTH_SHORT
+                        )
+                    }
+                    return@ioSafe
+                } else {
+                    main {
+                        showToast(
+                            R.string.download_started,
+                            Toast.LENGTH_SHORT
+                        )
+                    }
+                }
+
+                startDownload(
+                    activity,
+                    episode,
+                    currentIsMovie,
+                    currentHeaderName,
+                    currentType,
+                    currentPoster,
+                    apiName,
+                    parentId,
+                    url,
+                    sortUrls(currentLinks),
+                    sortSubs(currentSubs),
+                )
+            }
+        }
+
+        private fun getMeta(
+            episode: ResultEpisode,
+            titleName: String,
+            apiName: String,
+            currentPoster: String?,
+            currentIsMovie: Boolean,
+            tvType: TvType,
+        ): VideoDownloadManager.DownloadEpisodeMetadata {
+            return VideoDownloadManager.DownloadEpisodeMetadata(
+                episode.id,
+                VideoDownloadManager.sanitizeFilename(titleName),
+                apiName,
+                episode.poster ?: currentPoster,
+                episode.name,
+                if (currentIsMovie) null else episode.season,
+                if (currentIsMovie) null else episode.episode,
+                tvType,
+            )
         }
     }
 
@@ -875,28 +1033,6 @@ class ResultViewModel2 : ViewModel() {
             }
         }
     }
-
-    private fun getMeta(
-        episode: ResultEpisode,
-        titleName: String,
-        apiName: String,
-        currentPoster: String?,
-        currentIsMovie: Boolean,
-        tvType: TvType,
-    ): DownloadObjects.DownloadEpisodeMetadata {
-        return DownloadObjects.DownloadEpisodeMetadata(
-            episode.id,
-            episode.parentId,
-            sanitizeFilename(titleName),
-            apiName,
-            episode.poster ?: currentPoster,
-            episode.name,
-            if (currentIsMovie) null else episode.season,
-            if (currentIsMovie) null else episode.episode,
-            tvType,
-        )
-    }
-
 
     /**
      * Toggles the favorite status of an item.
@@ -1201,7 +1337,7 @@ class ResultViewModel2 : ViewModel() {
         // TODO Add skip loading here
         loadLinks(result, isVisible = true, sourceTypes, isCasting = isCasting) { links ->
             // Could not find a better way to do this
-            //val context = CloudStreamApp.context
+            //val context = AcraApplication.context
             postPopup(
                 text,
                 links.links.map { txt("${it.name} ${Qualities.getStringByInt(it.quality)}") }
@@ -1255,7 +1391,7 @@ class ResultViewModel2 : ViewModel() {
             updatePage()
             tempGenerator.generateLinks(
                 clearCache,
-                sourceTypes = sourceTypes,
+                allowedTypes = sourceTypes,
                 callback = { (link, _) ->
                     if (link != null) {
                         links += link
@@ -1276,11 +1412,7 @@ class ResultViewModel2 : ViewModel() {
             _loadedLinks.postValue(null)
         }
 
-        return LinkLoadingResult(
-            sortUrls(links),
-            sortSubs(subs),
-            HashMap(currentResponse?.syncData ?: emptyMap())
-        )
+        return LinkLoadingResult(sortUrls(links), sortSubs(subs))
     }
 
     fun handleAction(click: EpisodeClickEvent) =
@@ -1291,40 +1423,6 @@ class ResultViewModel2 : ViewModel() {
     fun releaseEpisodeSynopsis() {
         _episodeSynopsis.postValue(null)
     }
-
-    private fun markEpisodes(
-        editor: Editor,
-        episodeIds: Array<String>,
-        watchState: VideoWatchState
-    ) {
-        val watchStateString = DataStore.mapper.writeValueAsString(watchState)
-        episodeIds.forEach {
-            if (getVideoWatchState(it.toInt()) != watchState) {
-                editor.setKeyRaw(
-                    getFolderName("$currentAccount/$VIDEO_WATCH_STATE", it),
-                    watchStateString
-                )
-            }
-        }
-    }
-
-    private fun getEpisodesIdsBySeason(season: Int): HashMap<Int, Array<String>> {
-        val result = currentEpisodes.entries
-            .asSequence()
-            .filter { it.key.season <= season && it.key.dubStatus == preferDubStatus }
-            .flatMap { entry ->
-                entry.value.asSequence().map { entry.key.season to it.id.toString() }
-            }
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, ids) -> ids.toTypedArray() }
-            .toMap(HashMap())
-
-        if (season != 0) {
-            result.remove(0)
-        }
-        return result
-    }
-
 
     private suspend fun handleEpisodeClickEvent(click: EpisodeClickEvent) {
         when (click.action) {
@@ -1341,6 +1439,7 @@ class ResultViewModel2 : ViewModel() {
                 }
 
                 options.add(txt(R.string.episode_action_play_in_app) to ACTION_PLAY_EPISODE_IN_PLAYER)
+
                 options.addAll(
                     listOf(
                         txt(R.string.episode_action_auto_download) to ACTION_DOWNLOAD_EPISODE,
@@ -1362,14 +1461,9 @@ class ResultViewModel2 : ViewModel() {
                     val watchedText = if (isWatched) R.string.action_remove_from_watched
                     else R.string.action_mark_as_watched
 
-                    val markUpToText =
-                        if (isWatched) R.string.action_remove_mark_watched_up_to_this_episode
-                        else R.string.action_mark_watched_up_to_this_episode
-
                     options.add(txt(watchedText) to ACTION_MARK_AS_WATCHED)
-
-                    options.add(txt(markUpToText) to ACTION_MARK_WATCHED_UP_TO_THIS_EPISODE)
                 }
+
                 postPopup(
                     txt(
                         activity?.getNameFull(
@@ -1443,17 +1537,16 @@ class ResultViewModel2 : ViewModel() {
 
             ACTION_DOWNLOAD_EPISODE -> {
                 val response = currentResponse ?: return
-                DownloadQueueManager.addToQueue(
-                    DownloadObjects.DownloadQueueItem(
-                        click.data,
-                        response.isMovie(),
-                        response.name,
-                        response.type,
-                        response.posterUrl,
-                        response.apiName,
-                        response.getId(),
-                        response.url,
-                    ).toWrapper()
+                downloadEpisode(
+                    activity,
+                    click.data,
+                    response.isMovie(),
+                    response.name,
+                    response.type,
+                    response.posterUrl,
+                    response.apiName,
+                    response.getId(),
+                    response.url
                 )
             }
 
@@ -1464,8 +1557,9 @@ class ResultViewModel2 : ViewModel() {
                     LOADTYPE_INAPP_DOWNLOAD,
                     txt(R.string.episode_action_download_mirror)
                 ) { (result, index) ->
-                    DownloadQueueManager.addToQueue(
-                        DownloadObjects.DownloadQueueItem(
+                    ioSafe {
+                        startDownload(
+                            activity,
                             click.data,
                             response.isMovie(),
                             response.name,
@@ -1476,8 +1570,8 @@ class ResultViewModel2 : ViewModel() {
                             response.url,
                             listOf(result.links[index]),
                             result.subs,
-                        ).toWrapper()
-                    )
+                        )
+                    }
                     showToast(
                         R.string.download_started,
                         Toast.LENGTH_SHORT
@@ -1516,8 +1610,9 @@ class ResultViewModel2 : ViewModel() {
             }
 
             ACTION_PLAY_EPISODE_IN_PLAYER -> {
-                val list = HashMap<String, String>(currentResponse?.syncData ?: emptyMap())
-
+                val data = currentResponse?.syncData?.toList() ?: emptyList()
+                val list =
+                    HashMap<String, String>().apply { putAll(data) }
                 generator?.also {
                     it.getAll() // I know kinda shit to iterate all, but it is 100% sure to work
                         ?.indexOfFirst { value -> value is ResultEpisode && value.id == click.data.id }
@@ -1545,35 +1640,15 @@ class ResultViewModel2 : ViewModel() {
             ACTION_MARK_AS_WATCHED -> {
                 val isWatched =
                     getVideoWatchState(click.data.id) == VideoWatchState.Watched
+
                 if (isWatched) {
                     setVideoWatchState(click.data.id, VideoWatchState.None)
                 } else {
                     setVideoWatchState(click.data.id, VideoWatchState.Watched)
                 }
+
                 // Kinda dirty to reload all episodes :(
                 reloadEpisodes()
-            }
-
-            ACTION_MARK_WATCHED_UP_TO_THIS_EPISODE -> ioSafe {
-                val editor = context?.let { it1 -> editor(it1, false) }
-
-                if (editor != null) {
-                    val (clickSeason, clickEpisode) = click.data.let {
-                        (it.season ?: 0) to it.episode
-                    }
-                    val watchState =
-                        if (getVideoWatchState(click.data.id) == VideoWatchState.Watched) VideoWatchState.None else VideoWatchState.Watched
-                    val seasons = getEpisodesIdsBySeason(clickSeason)
-
-                    seasons.keys.forEach { currentSeason ->
-                        var episodeIds = seasons[currentSeason] ?: emptyArray()
-                        if (currentSeason == clickSeason) episodeIds =
-                            episodeIds.sliceArray(0 until clickEpisode)
-                        markEpisodes(editor, episodeIds, watchState)
-                    }
-                    editor.apply()
-                    reloadEpisodes()
-                }
             }
 
             else -> {
@@ -1686,7 +1761,7 @@ class ResultViewModel2 : ViewModel() {
                 {
                     if (this !is AnimeLoadResponse) return@runAllAsync
                     // already exist, no need to run getTracker
-                    if (this.getAniListId() != null && this.getKitsuId() != null && this.getMalId() != null) return@runAllAsync
+                    if (this.getAniListId() != null && this.getMalId() != null) return@runAllAsync
 
                     val res = APIHolder.getTracker(
                         listOfNotNull(
@@ -1704,12 +1779,9 @@ class ResultViewModel2 : ViewModel() {
                         this.year
                     )
 
-                    val kitsuId = AccountManager.kitsuApi.getAnimeIdByTitle(this.name)
-
                     val ids = arrayOf(
                         AccountManager.malApi.idPrefix to res?.malId?.toString(),
-                        AccountManager.aniListApi.idPrefix to res?.aniId,
-                        AccountManager.kitsuApi.idPrefix to kitsuId
+                        AccountManager.aniListApi.idPrefix to res?.aniId
                     )
 
                     if (ids.any { (id, new) ->
@@ -1731,7 +1803,6 @@ class ResultViewModel2 : ViewModel() {
                     // set posters, might fuck up due to headers idk
                     posterUrl = posterUrl ?: res?.image
                     backgroundPosterUrl = backgroundPosterUrl ?: res?.cover
-                    logoUrl = logoUrl
                 },
                 {
                     if (meta == null) return@runAllAsync
@@ -1872,10 +1943,7 @@ class ResultViewModel2 : ViewModel() {
         return when (sorting) {
             EpisodeSortType.NUMBER_ASC -> episodes.sortedBy { it.episode }
             EpisodeSortType.NUMBER_DESC -> episodes.sortedByDescending { it.episode }
-            EpisodeSortType.RATING_HIGH_LOW -> episodes.sortedByDescending {
-                it.score?.toDouble() ?: 0.0
-            }
-
+            EpisodeSortType.RATING_HIGH_LOW -> episodes.sortedByDescending { it.score?.toDouble() ?: 0.0 }
             EpisodeSortType.RATING_LOW_HIGH -> episodes.sortedBy { it.score?.toDouble() ?: 0.0 }
             EpisodeSortType.DATE_NEWEST -> episodes.sortedByDescending { it.airDate }
             EpisodeSortType.DATE_OLDEST -> episodes.sortedBy { it.airDate }
@@ -1894,7 +1962,6 @@ class ResultViewModel2 : ViewModel() {
         val text = txt(
             when (response.type) {
                 TvType.Torrent -> R.string.play_torrent_button
-                TvType.TvSeries -> R.string.play_full_series_button
                 else -> {
                     if (response.type.isLiveStream())
                         R.string.play_livestream_button
@@ -2010,8 +2077,29 @@ class ResultViewModel2 : ViewModel() {
         )
 
         _selectedSeason.postValue(
+
             if (isMovie || currentSeasons.size <= 1) null else
-                (currentResponse as? EpisodeResponse)?.seasonNames.getSeasonTxt(indexer.season)
+                when (indexer.season) {
+                    0 -> txt(R.string.no_season)
+                    else -> {
+                        val seasonNames = (currentResponse as? EpisodeResponse)?.seasonNames
+                        val seasonData = seasonNames.getSeason(indexer.season)
+
+                        // If displaySeason is null then only show the name!
+                        if (seasonData?.name != null && seasonData.displaySeason == null) {
+                            txt(seasonData.name)
+                        } else {
+                            val suffix = seasonData?.name?.let { " $it" } ?: ""
+                            txt(
+                                R.string.season_format,
+                                txt(R.string.season),
+                                seasonData?.displaySeason ?: indexer.season,
+                                suffix
+                            )
+                        }
+                    }
+                }
+
         )
 
         _selectedRangeIndex.postValue(
@@ -2181,7 +2269,7 @@ class ResultViewModel2 : ViewModel() {
                                     filterName(i.name),
                                     i.posterUrl,
                                     episode,
-                                    i.season,
+                                    seasonData?.season ?: i.season,
                                     if (seasonData != null) seasonData.displaySeason else i.season,
                                     i.data,
                                     loadResponse.apiName,
@@ -2195,7 +2283,6 @@ class ResultViewModel2 : ViewModel() {
                                     totalIndex,
                                     airDate = i.date,
                                     runTime = i.runTime,
-                                    seasonData = seasonData,
                                 )
 
                             val season = eps.seasonIndex ?: 0
@@ -2238,7 +2325,7 @@ class ResultViewModel2 : ViewModel() {
                                 filterName(episode.name),
                                 episode.posterUrl,
                                 episodeIndex,
-                                episode.season,
+                                seasonData?.season ?: episode.season,
                                 if (seasonData != null) seasonData.displaySeason else episode.season,
                                 episode.data,
                                 loadResponse.apiName,
@@ -2252,7 +2339,6 @@ class ResultViewModel2 : ViewModel() {
                                 totalIndex,
                                 airDate = episode.date,
                                 runTime = episode.runTime,
-                                seasonData = seasonData,
                             )
 
                         val season = ep.seasonIndex ?: 0
@@ -2351,7 +2437,21 @@ class ResultViewModel2 : ViewModel() {
         _dubSubSelections.postValue(dubSelection.map { txt(it) to it })
         if (loadResponse is EpisodeResponse) {
             _seasonSelections.postValue(seasonsSelection.map { seasonNumber ->
-                loadResponse.seasonNames.getSeasonTxt(seasonNumber) to seasonNumber
+                val seasonData = loadResponse.seasonNames.getSeason(seasonNumber)
+                val fixedSeasonNumber = seasonData?.displaySeason ?: seasonNumber
+                val suffix = seasonData?.name?.let { " $it" } ?: ""
+                // If displaySeason is null then only show the name!
+                val name = if (seasonData?.name != null && seasonData.displaySeason == null) {
+                    txt(seasonData.name)
+                } else {
+                    txt(
+                        R.string.season_format,
+                        txt(R.string.season),
+                        fixedSeasonNumber,
+                        suffix
+                    )
+                }
+                name to seasonNumber
             })
         }
 
@@ -2429,17 +2529,16 @@ class ResultViewModel2 : ViewModel() {
             loadResponse.trailers.windowed(limit, limit, true).takeWhile { list ->
                 list.amap { trailerData ->
                     try {
-                        val links = arrayListOf<Pair<ExtractorLink,String>>()
+                        val links = arrayListOf<ExtractorLink>()
                         val subs = arrayListOf<SubtitleFile>()
                         if (!loadExtractor(
                                 trailerData.extractorUrl,
                                 trailerData.referer,
                                 { subs.add(it) },
-                                { links.add(Pair(it,trailerData.extractorUrl))}) && trailerData.raw
+                                { links.add(it) }) && trailerData.raw
                         ) {
                             arrayListOf(
-                                Pair(
-                                    newExtractorLink(
+                                newExtractorLink(
                                     "",
                                     "Trailer",
                                     trailerData.extractorUrl,
@@ -2448,7 +2547,7 @@ class ResultViewModel2 : ViewModel() {
                                     this.referer = trailerData.referer ?: ""
                                     this.quality = Qualities.Unknown.value
                                     this.headers = trailerData.headers
-                                },trailerData.extractorUrl)
+                                }
                             ) to arrayListOf()
                         } else {
                             links to subs
@@ -2532,7 +2631,6 @@ class ResultViewModel2 : ViewModel() {
         override var syncData: MutableMap<String, String> = mutableMapOf(),
         override var posterHeaders: Map<String, String>? = null,
         override var backgroundPosterUrl: String? = null,
-        override var logoUrl: String? = null,
         override var contentRating: String? = null,
         override var uniqueUrl: String = url,
         val id: Int?,
@@ -2646,7 +2744,7 @@ class ResultViewModel2 : ViewModel() {
                     setKey(
                         DOWNLOAD_HEADER_CACHE,
                         mainId.toString(),
-                        DownloadObjects.DownloadHeaderCached(
+                        VideoDownloadHelper.DownloadHeaderCached(
                             apiName = apiName,
                             url = validUrl,
                             type = loadResponse.type,

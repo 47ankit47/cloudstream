@@ -1,21 +1,5 @@
-// https://developer.android.com/build#settings-file
-pluginManagement {
-    repositories {
-        gradlePluginPortal()
-        google()
-        mavenCentral()
-    }
-}
+rootProject.name = "MissionApp"
 
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-        mavenLocal()
-        maven("https://jitpack.io")
-    }
-}
-
-rootProject.name = "CloudStream"
-include(":app", ":library", ":docs")
+include(":app")
+include(":library")
+include(":docs")

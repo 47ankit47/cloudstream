@@ -8,14 +8,14 @@ import androidx.appcompat.app.AlertDialog
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.PlayerSelectSourcePriorityBinding
 import com.lagradost.cloudstream3.utils.txt
+import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 
 class SourcePriorityDialog(
     val ctx: Context,
     @StyleRes themeRes: Int,
-    val links: List<LinkSource>,
+    val links: List<ExtractorLink>,
     private val profile: QualityDataHelper.QualityProfile,
     /**
      * Notify that the profile overview should be updated, for example if the name has been updated
@@ -24,10 +24,8 @@ class SourcePriorityDialog(
     private val updatedCallback: () -> Unit
 ) : Dialog(ctx, themeRes) {
     override fun show() {
-        val binding =
-            PlayerSelectSourcePriorityBinding.inflate(LayoutInflater.from(ctx), null, false)
+        val binding = PlayerSelectSourcePriorityBinding.inflate(LayoutInflater.from(ctx), null, false)
         setContentView(binding.root)
-        fixSystemBarsPadding(binding.root)
         val sourcesRecyclerView = binding.sortSources
         val qualitiesRecyclerView = binding.sortQualities
         val profileText = binding.profileTextEditable
@@ -38,46 +36,45 @@ class SourcePriorityDialog(
         profileText.setText(QualityDataHelper.getProfileName(profile.id).asString(context))
         profileText.hint = txt(R.string.profile_number, profile.id).asString(context)
 
-        sourcesRecyclerView.adapter = PriorityAdapter<Nothing?>(
-        ).apply {
-            submitList(links.map { link ->
+        sourcesRecyclerView.adapter = PriorityAdapter(
+            links.map { link ->
                 SourcePriority(
                     null,
                     link.source,
                     QualityDataHelper.getSourcePriority(profile.id, link.source)
                 )
-            }.distinctBy { it.name }.sortedBy { -it.priority })
-        }
+            }.distinctBy { it.name }.sortedBy { -it.priority }.toMutableList()
+        )
 
-        qualitiesRecyclerView.adapter = PriorityAdapter<Qualities>(
-        ).apply {
-            submitList(Qualities.entries.mapNotNull {
+        qualitiesRecyclerView.adapter = PriorityAdapter(
+            Qualities.entries.mapNotNull {
                 SourcePriority(
                     it,
                     Qualities.getStringByIntFull(it.value).ifBlank { return@mapNotNull null },
                     QualityDataHelper.getQualityPriority(profile.id, it)
                 )
-            }.sortedBy { -it.priority })
-        }
+            }.sortedBy { -it.priority }.toMutableList()
+        )
 
         @Suppress("UNCHECKED_CAST") // We know the types
         saveBtt.setOnClickListener {
             val qualityAdapter = qualitiesRecyclerView.adapter as? PriorityAdapter<Qualities>
-            val sourcesAdapter = sourcesRecyclerView.adapter as? PriorityAdapter<Nothing?>
+            val sourcesAdapter = sourcesRecyclerView.adapter as? PriorityAdapter<Nothing>
 
-            val qualities = qualityAdapter?.immutableCurrentList ?: emptyList()
-            val sources = sourcesAdapter?.immutableCurrentList ?: emptyList()
+            val qualities = qualityAdapter?.items ?: emptyList()
+            val sources = sourcesAdapter?.items ?: emptyList()
 
             qualities.forEach {
-                QualityDataHelper.setQualityPriority(profile.id, it.data, it.priority)
+                val data = it.data as? Qualities ?: return@forEach
+                QualityDataHelper.setQualityPriority(profile.id, data, it.priority)
             }
 
             sources.forEach {
                 QualityDataHelper.setSourcePriority(profile.id, it.name, it.priority)
             }
 
-            qualityAdapter?.submitList(qualities.sortedBy { -it.priority })
-            sourcesAdapter?.submitList(sources.sortedBy { -it.priority })
+            qualityAdapter?.updateList(qualities.sortedBy { -it.priority })
+            sourcesAdapter?.updateList(sources.sortedBy { -it.priority })
 
             val savedProfileName = profileText.text.toString()
             if (savedProfileName.isBlank()) {

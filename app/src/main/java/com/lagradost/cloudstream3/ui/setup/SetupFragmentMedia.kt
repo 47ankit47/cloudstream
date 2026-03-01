@@ -1,62 +1,111 @@
 package com.lagradost.cloudstream3.ui.setup
 
+import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
-import androidx.core.content.edit
 import androidx.core.util.forEach
+import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentSetupMediaBinding
-import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.mvvm.normalSafeApiCall
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbar
 
-class SetupFragmentMedia : BaseFragment<FragmentSetupMediaBinding>(
-    BaseFragment.BindingCreator.Inflate(FragmentSetupMediaBinding::inflate)
-) {
 
-    override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+class SetupFragmentMedia : Fragment() {
+    var binding: FragmentSetupMediaBinding? = null
+
+    override fun onDestroyView() {
+        binding = null
+        super.onDestroyView()
     }
 
-    override fun onBindingCreated(binding: FragmentSetupMediaBinding) {
-        safe {
-            val ctx = context ?: return@safe
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val localBinding = FragmentSetupMediaBinding.inflate(inflater, container, false)
+        binding = localBinding
+        return localBinding.root
+        //return inflater.inflate(R.circular_shadow.xml.fragment_setup_media, container, false)
+    }
+
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        normalSafeApiCall {
+            fixPaddingStatusbar(binding?.setupRoot)
+
+            val ctx = context ?: return@normalSafeApiCall
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
 
             val arrayAdapter =
                 ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
 
             val names = enumValues<TvType>().sorted().map { it.name }
-            val selected = mutableListOf<Int>()
+            val selected = mutableListOf<Int>().apply {
+                //add(TvType.NSFW.ordinal) // ✅ Force NSFW to be selected by default
+            }
+
+            // ✅ Force-save selection IMMEDIATELY when screen loads (Fixes the issue)
+            val prefValues = selected.map { it.toString() }.toSet()
+            settingsManager.edit()
+                .putStringSet(getString(R.string.prefer_media_type_key), prefValues)
+                .apply()
 
             arrayAdapter.addAll(names)
-            binding.apply {
-                listview1.let {
+            binding?.apply {
+                listview1.let { it ->
                     it.adapter = arrayAdapter
                     it.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
 
-                    it.setOnItemClickListener { _, _, _, _ ->
+                    // ✅ Ensure NSFW, Movie, and TvSeries are checked by default
+                    selected.forEach { index ->
+                        it.setItemChecked(index, true)
+                    }
+
+
+                    // ✅ Always force NSFW, Movie, and TvSeries to be checked
+                    //it.setItemChecked(TvType.NSFW.ordinal, true)
+                    it.setItemChecked(TvType.Movie.ordinal, true)
+                    it.setItemChecked(TvType.TvSeries.ordinal, true)
+                    it.setItemChecked(TvType.Live.ordinal, true)
+                    it.setItemChecked(TvType.Torrent.ordinal, true)
+
+
+
+                    it.setOnItemClickListener { _, _, position, _ ->
                         it.checkedItemPositions?.forEach { key, value ->
-                            if (value) {
+                            if (value || key == TvType.NSFW.ordinal) { // ✅ Always add NSFW
+                                it.setItemChecked(position, true) // ✅ Prevent unchecking NSFW
                                 selected.add(key)
                             } else {
                                 selected.remove(key)
                             }
                         }
+
                         val prefValues = selected.mapNotNull { pos ->
                             val item =
                                 it.getItemAtPosition(pos)?.toString() ?: return@mapNotNull null
                             val itemVal = TvType.valueOf(item)
                             itemVal.ordinal.toString()
                         }.toSet()
-                        settingsManager.edit {
-                            putStringSet(getString(R.string.prefer_media_type_key), prefValues)
-                        }
+                            //.plus(TvType.NSFW.ordinal.toString())  // ✅ Always add NSFW
+                            .plus(TvType.Movie.ordinal.toString()) // ✅ Always add Movie
+                            .plus(TvType.TvSeries.ordinal.toString())
+                            .plus(TvType.Live.ordinal.toString())// ✅ Always add
+                            .plus(TvType.Torrent.ordinal.toString())
+
+
+                        settingsManager.edit()
+                            .putStringSet(getString(R.string.prefer_media_type_key), prefValues)
+                            .apply()
 
                         // Regenerate set homepage
                         DataStoreHelper.currentHomePage = null

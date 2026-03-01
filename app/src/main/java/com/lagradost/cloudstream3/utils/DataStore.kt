@@ -6,24 +6,21 @@ import androidx.preference.PreferenceManager
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.module.kotlin.kotlinModule
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeyClass
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKeyClass
+import com.lagradost.cloudstream3.AcraApplication.Companion.getKeyClass
+import com.lagradost.cloudstream3.AcraApplication.Companion.removeKey
+import com.lagradost.cloudstream3.AcraApplication.Companion.setKeyClass
 import com.lagradost.cloudstream3.mvvm.logError
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
-import androidx.core.content.edit
 
-/** Used to display metadata about downloads and resume watching */
 const val DOWNLOAD_HEADER_CACHE = "download_header_cache"
-const val DOWNLOAD_HEADER_CACHE_BACKUP = "BACKUP_download_header_cache"
 
 //const val WATCH_HEADER_CACHE = "watch_header_cache"
 const val DOWNLOAD_EPISODE_CACHE = "download_episode_cache"
-const val DOWNLOAD_EPISODE_CACHE_BACKUP = "BACKUP_download_episode_cache"
 const val VIDEO_PLAYER_BRIGHTNESS = "video_player_alpha_key"
 const val USER_SELECTED_HOMEPAGE_API = "home_api_used"
 const val USER_PROVIDER_API = "user_custom_sites"
+
 const val PREFERENCES_NAME = "rebuild_preference"
 
 // TODO degelgate by value for get & set
@@ -32,7 +29,6 @@ class PreferenceDelegate<T : Any>(
     val key: String, val default: T //, private val klass: KClass<T>
 ) {
     private val klass: KClass<out T> = default::class
-
     // simple cache to make it not get the key every time it is accessed, however this requires
     // that ONLY this changes the key
     private var cache: T? = null
@@ -56,10 +52,10 @@ class PreferenceDelegate<T : Any>(
 
 /** When inserting many keys use this function, this is because apply for every key is very expensive on memory */
 data class Editor(
-    val editor: SharedPreferences.Editor
+    val editor : SharedPreferences.Editor
 ) {
     /** Always remember to call apply after */
-    fun <T> setKeyRaw(path: String, value: T) {
+    fun<T> setKeyRaw(path: String, value: T) {
         @Suppress("UNCHECKED_CAST")
         if (isStringSet(value)) {
             editor.putStringSet(path, value as Set<String>)
@@ -74,7 +70,7 @@ data class Editor(
         }
     }
 
-    private fun isStringSet(value: Any?): Boolean {
+    private fun isStringSet(value: Any?) : Boolean {
         if (value is Set<*>) {
             return value.filterIsInstance<String>().size == value.size
         }
@@ -99,15 +95,13 @@ object DataStore {
         return getPreferences(this)
     }
 
-
     fun getFolderName(folder: String, path: String): String {
         return "${folder}/${path}"
     }
 
-    fun editor(context: Context, isEditingAppSettings: Boolean = false): Editor {
+    fun editor(context : Context, isEditingAppSettings: Boolean = false) : Editor {
         val editor: SharedPreferences.Editor =
-            if (isEditingAppSettings) context.getDefaultSharedPrefs()
-                .edit() else context.getSharedPrefs().edit()
+            if (isEditingAppSettings) context.getDefaultSharedPrefs().edit() else context.getSharedPrefs().edit()
         return Editor(editor)
     }
 
@@ -116,9 +110,7 @@ object DataStore {
     }
 
     fun Context.getKeys(folder: String): List<String> {
-        // Ensure that the folder ends with "/" to prevent matching with other folders
-        val fixedFolder = folder.trimEnd('/') + "/"
-        return this.getSharedPrefs().all.keys.filter { it.startsWith(fixedFolder) }
+        return this.getSharedPrefs().all.keys.filter { it.startsWith(folder) }
     }
 
     fun Context.removeKey(folder: String, path: String) {
@@ -138,9 +130,9 @@ object DataStore {
         try {
             val prefs = getSharedPrefs()
             if (prefs.contains(path)) {
-                prefs.edit {
-                    remove(path)
-                }
+                val editor: SharedPreferences.Editor = prefs.edit()
+                editor.remove(path)
+                editor.apply()
             }
         } catch (e: Exception) {
             logError(e)
@@ -149,24 +141,17 @@ object DataStore {
 
     fun Context.removeKeys(folder: String): Int {
         val keys = getKeys("$folder/")
-        try {
-            getSharedPrefs().edit {
-                keys.forEach { value ->
-                    remove(value)
-                }
-            }
-            return keys.size
-        } catch (e: Exception) {
-            logError(e)
-            return 0
+        keys.forEach { value ->
+            removeKey(value)
         }
+        return keys.size
     }
 
     fun <T> Context.setKey(path: String, value: T) {
         try {
-            getSharedPrefs().edit {
-                putString(path, mapper.writeValueAsString(value))
-            }
+            val editor: SharedPreferences.Editor = getSharedPrefs().edit()
+            editor.putString(path, mapper.writeValueAsString(value))
+            editor.apply()
         } catch (e: Exception) {
             logError(e)
         }

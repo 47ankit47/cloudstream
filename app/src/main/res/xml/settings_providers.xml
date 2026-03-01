@@ -19,7 +19,7 @@
         android:icon="@drawable/ic_baseline_extension_24"
         android:key="@string/enable_nsfw_on_providers_key"
         android:summary="@string/apply_on_restart"
-        android:title="@string/enable_nsfw_on_providers"
+        android:title="Are You 18+?"
         app:defaultValue="false" />
 
     <Preference
@@ -29,3 +29,4 @@
         android:summary="@string/test_extensions_summary"/>
 
 </PreferenceScreen>
+

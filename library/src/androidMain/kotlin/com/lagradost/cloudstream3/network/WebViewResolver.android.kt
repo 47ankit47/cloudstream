@@ -6,7 +6,6 @@ import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.webkit.*
-import com.lagradost.api.Log
 import com.lagradost.api.getContext
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.debugException
@@ -45,9 +44,8 @@ actual class WebViewResolver actual constructor(
     Interceptor {
 
     actual companion object {
-        actual var webViewUserAgent: String? = null
+        var webViewUserAgent: String? = null
         actual val DEFAULT_TIMEOUT = 60_000L
-        private const val TAG = "WebViewResolver"
 
         @JvmName("getWebViewUserAgent1")
         fun getWebViewUserAgent(): String? {
@@ -71,24 +69,15 @@ actual class WebViewResolver actual constructor(
         }
     }
 
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         url: String,
-        referer: String?,
-        method: String,
-        requestCallBack: (Request) -> Boolean,
-    ): Pair<Request?, List<Request>> =
-        resolveUsingWebView(url, referer, emptyMap(), method, requestCallBack)
-
-    actual suspend fun resolveUsingWebView(
-        url: String,
-        referer: String?,
-        headers: Map<String, String>,
-        method: String,
-        requestCallBack: (Request) -> Boolean,
+        referer: String? = null,
+        method: String = "GET",
+        requestCallBack: (Request) -> Boolean = { false },
     ): Pair<Request?, List<Request>> {
         return try {
             resolveUsingWebView(
-                requestCreator(method, url, referer = referer, headers = headers), requestCallBack
+                requestCreator(method, url, referer = referer), requestCallBack
             )
         } catch (e: java.lang.IllegalArgumentException) {
             logError(e)
@@ -97,14 +86,18 @@ actual class WebViewResolver actual constructor(
         }
     }
 
+    /**
+     * @param requestCallBack asynchronously return matched requests by either interceptUrl or additionalUrls. If true, destroy WebView.
+     * @return the final request (by interceptUrl) and all the collected urls (by additionalUrls).
+     * */
     @SuppressLint("SetJavaScriptEnabled")
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         request: Request,
-        requestCallBack: (Request) -> Boolean
+        requestCallBack: (Request) -> Boolean = { false }
     ): Pair<Request?, List<Request>> {
         val url = request.url.toString()
         val headers = request.headers
-        Log.i(TAG, "Initial web-view request: $url")
+        println("Initial web-view request: $url")
         var webView: WebView? = null
         // Extra assurance it exits as it should.
         var shouldExit = false
@@ -115,7 +108,7 @@ actual class WebViewResolver actual constructor(
                 webView?.destroy()
                 webView = null
                 shouldExit = true
-                Log.i(TAG, "Destroyed webview")
+                println("Destroyed webview")
             }
         }
 
@@ -149,12 +142,12 @@ actual class WebViewResolver actual constructor(
                         request: WebResourceRequest
                     ): WebResourceResponse? = runBlocking {
                         val webViewUrl = request.url.toString()
-                        Log.i(TAG, "Loading WebView URL: $webViewUrl")
+                        println("Loading WebView URL: $webViewUrl")
 
                         if (script != null) {
                             val handler = Handler(Looper.getMainLooper())
                             handler.post {
-                                view.evaluateJavascript(script)
+                                view.evaluateJavascript("$script")
                                 { scriptCallback?.invoke(it) }
                             }
                         }
@@ -163,7 +156,7 @@ actual class WebViewResolver actual constructor(
                             fixedRequest = request.toRequest()?.also {
                                 requestCallBack(it)
                             }
-                            Log.i(TAG, "Web-view request finished: $webViewUrl")
+                            println("Web-view request finished: $webViewUrl")
                             destroyWebView()
                             return@runBlocking null
                         }
@@ -212,7 +205,8 @@ actual class WebViewResolver actual constructor(
                          *  They don't contain all the headers the browser actually gives.
                          *  Overriding with okhttp might fuck up otherwise working requests,
                          *  e.g the recaptcha request.
-                         * */
+                         * **/
+
                         return@runBlocking try {
                             when {
                                 blacklistedFiles.any { URI(webViewUrl).path.contains(it) } || webViewUrl.endsWith(
@@ -222,7 +216,6 @@ actual class WebViewResolver actual constructor(
                                     null,
                                     null
                                 )
-
                                 webViewUrl.contains("recaptcha") || webViewUrl.contains("/cdn-cgi/") -> super.shouldInterceptRequest(
                                     view,
                                     request
@@ -243,12 +236,11 @@ actual class WebViewResolver actual constructor(
                                     request
                                 )
                             }
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
                             null
                         }
                     }
 
-                    @SuppressLint("WebViewClientOnReceivedSslError")
                     override fun onReceivedSslError(
                         view: WebView?,
                         handler: SslErrorHandler?,
@@ -276,10 +268,11 @@ actual class WebViewResolver actual constructor(
             loop += 1
         }
 
-        Log.i(TAG, "Web-view timeout after ${totalTime / 1000}s")
+        println("Web-view timeout after ${totalTime / 1000}s")
         destroyWebView()
         return fixedRequest to extraRequestList
     }
+
 }
 
 fun WebResourceRequest.toRequest(): Request? {

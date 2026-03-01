@@ -2,8 +2,8 @@ package com.lagradost.cloudstream3.utils
 
 import android.content.Context
 import com.lagradost.api.Log
-import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.basePathToFile
-import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
+import com.lagradost.cloudstream3.utils.VideoDownloadManager.getFolder
+import com.lagradost.safefile.SafeFile
 
 object SubtitleUtils {
 
@@ -13,21 +13,17 @@ object SubtitleUtils {
         ".ttml", ".sbv", ".dfxp"
     )
 
-    fun deleteMatchingSubtitles(context: Context, info: DownloadObjects.DownloadedFileInfo) {
-        val cleanDisplay = cleanDisplayName(info.displayName)
+    fun deleteMatchingSubtitles(context: Context, info: VideoDownloadManager.DownloadedFileInfo) {
+        val relative = info.relativePath
+        val display = info.displayName
+        val cleanDisplay = cleanDisplayName(display)
 
-        val base = basePathToFile(context, info.basePath)
-        val folder =
-            base?.gotoDirectory(info.relativePath, createMissingDirectories = false) ?: return
-        val folderFiles = folder.listFiles() ?: return
-
-        for (file in folderFiles) {
-            val name = file.name() ?: continue
-            if (!isMatchingSubtitle(name, info.displayName, cleanDisplay)) {
-                continue
-            }
-            if (file.delete() != true) {
-                Log.e("SubtitleDeletion", "Failed to delete subtitle file: $name")
+        getFolder(context, relative, info.basePath)?.forEach { (name, uri) ->
+            if (isMatchingSubtitle(name, display, cleanDisplay)) {
+                val subtitleFile = SafeFile.fromUri(context, uri)
+                if (subtitleFile == null || subtitleFile.delete() != true) {
+                    Log.e("SubtitleDeletion", "Failed to delete subtitle file: ${subtitleFile?.name()}")
+                }
             }
         }
     }

@@ -15,7 +15,7 @@
         android:textSize="20sp"
         android:textColor="?attr/textColor"
         android:layout_width="match_parent"
-        android:layout_rowWeight="1"
+        android:layout_weight="1"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp" />
 
@@ -40,5 +40,16 @@
         android:textSize="16sp"
         app:icon="@drawable/ic_baseline_edit_24"
         style="@style/BlackButton" />
+
+    <!--MYAPP-->
+    <Button
+        android:id="@+id/btnLogout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Logout"
+        android:backgroundTint="@android:color/holo_red_dark"
+        android:textColor="@android:color/white"
+        android:padding="10dp"
+        android:layout_marginTop="16dp"/>
 
 </LinearLayout>

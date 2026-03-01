@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layoutRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#F9F9F9"
+    android:padding="24dp">
+
+    <Button
+        android:id="@+id/btnBackSub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Back"
+        android:backgroundTint="#888888"
+        android:textColor="#ffffff" />
+
+    <TextView
+        android:id="@+id/tvSubscriptionInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="• Basic Plan - ₹99/month\n• Premium Plan - ₹199/month\n• Yearly Plan - ₹999/year"
+        android:textSize="16sp"
+        android:textColor="#333"
+        android:paddingTop="24dp" />
+</LinearLayout>

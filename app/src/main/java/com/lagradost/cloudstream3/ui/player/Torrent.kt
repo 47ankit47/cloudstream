@@ -8,7 +8,6 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.newExtractorLink
 import torrServer.TorrServer
 import java.io.File
 import java.net.ConnectException
@@ -223,15 +222,14 @@ object Torrent {
         }
         val status = add(link.url)
 
-        return newExtractorLink(
+        return ExtractorLink(
             source = link.source,
-            name = link.name,
+            link.name,
             url = status.streamUrl(link.url),
-            type = ExtractorLinkType.VIDEO
-        ) {
-            this.referer = ""
-            this.quality = link.quality
-        } to status
+            type = ExtractorLinkType.VIDEO,
+            referer = "",
+            quality = link.quality
+        ) to status
     }
 
     private val trackers = listOf(

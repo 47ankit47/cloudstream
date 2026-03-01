@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
-import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -54,7 +53,7 @@ open class SecvideoOnline : ExtractorApi() {
             for (subtitle in subtitles) {
                 val languageAndSourceMatch = labelSourceRegex.find(subtitle) ?: continue
                 subtitleCallback.invoke(
-                    newSubtitleFile(
+                    SubtitleFile(
                         lang = languageAndSourceMatch.groupValues[1],
                         url = languageAndSourceMatch.groupValues[2]
                     )

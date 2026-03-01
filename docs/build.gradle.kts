@@ -1,6 +1,6 @@
 plugins {
-    alias(libs.plugins.kotlin.jvm)
-    alias(libs.plugins.dokka)
+    kotlin("jvm")
+    id("org.jetbrains.dokka")
 }
 
 dependencies {
@@ -9,5 +9,5 @@ dependencies {
 }
 
 dokka {
-    moduleName = "Cloudstream"
+    moduleName = "MissionApp"
 }

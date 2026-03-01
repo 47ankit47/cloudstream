@@ -19,8 +19,6 @@ import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import com.lagradost.cloudstream3.utils.Coroutines.threadSafeListOf
-import com.lagradost.cloudstream3.utils.SubtitleHelper.fromCodeToLangTagIETF
-import com.lagradost.cloudstream3.utils.SubtitleHelper.fromLanguageToTagIETF
 import com.lagradost.nicehttp.RequestBodyTypes
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -33,17 +31,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
-/**
- * API available only on prerelease builds.
- * Using it will cause stable to crash with `NoSuchMethodException`.
- */
+/** Api has not yet been published to stable, and will cause `NoSuchMethodException` on stable */
 @MustBeDocumented // Same as java.lang.annotation.Documented
-@Retention(AnnotationRetention.BINARY) // This is only an IDE hint, and will not be used in the runtime
-@RequiresOptIn(
-    message = "This API is only available on prerelease builds. " +
-              "Using it will cause CloudStream stable to crash.",
-    level = RequiresOptIn.Level.ERROR
-)
+@Retention(AnnotationRetention.SOURCE) // This is only an IDE hint, and will not be used in the runtime
 annotation class Prerelease
 
 /**
@@ -232,7 +222,6 @@ object APIHolder {
 
             Tracker(
                 res.idMal,
-                null,
                 res.id.toString(),
                 res.coverImage?.extraLarge ?: res.coverImage?.large,
                 res.bannerImage
@@ -404,7 +393,7 @@ fun newHomePageResponse(
     list: List<SearchResponse>,
     hasNext: Boolean? = null,
 ): HomePageResponse {
-    @Suppress("DEPRECATION_ERROR")
+    @Suppress("DEPRECATION")
     return HomePageResponse(
         listOf(HomePageList(name, list)),
         hasNext = hasNext ?: list.isNotEmpty()
@@ -416,7 +405,7 @@ fun newHomePageResponse(
     list: List<SearchResponse>,
     hasNext: Boolean? = null,
 ): HomePageResponse {
-    @Suppress("DEPRECATION_ERROR")
+    @Suppress("DEPRECATION")
     return HomePageResponse(
         listOf(HomePageList(data.name, list, data.horizontalImages)),
         hasNext = hasNext ?: list.isNotEmpty()
@@ -424,28 +413,13 @@ fun newHomePageResponse(
 }
 
 fun newHomePageResponse(list: HomePageList, hasNext: Boolean? = null): HomePageResponse {
-    @Suppress("DEPRECATION_ERROR")
+    @Suppress("DEPRECATION")
     return HomePageResponse(listOf(list), hasNext = hasNext ?: list.list.isNotEmpty())
 }
 
 fun newHomePageResponse(list: List<HomePageList>, hasNext: Boolean? = null): HomePageResponse {
-    @Suppress("DEPRECATION_ERROR")
+    @Suppress("DEPRECATION")
     return HomePageResponse(list, hasNext = hasNext ?: list.any { it.list.isNotEmpty() })
-}
-
-fun newSearchResponseList(
-    list: List<SearchResponse>,
-    hasNext: Boolean? = null,
-): SearchResponseList {
-    @Suppress("DEPRECATION_ERROR")
-    return SearchResponseList(
-        list,
-        hasNext = hasNext ?: list.isNotEmpty()
-    )
-}
-
-fun List<SearchResponse>.toNewSearchResponseList(hasNext: Boolean? = null) : SearchResponseList {
-    return newSearchResponseList(this, hasNext)
 }
 
 /**Every provider will **not** have try catch built in, so handle exceptions when calling these functions*/
@@ -491,17 +465,7 @@ abstract class MainAPI {
     /** used to keep track when last homepage request was in unixtime ms */
     var lastHomepageRequest: Long = 0L
 
-    /**
-     * The language as an IETF BCP 47 conformant tag.
-     * Check [com.lagradost.cloudstream3.utils.SubtitleHelper].
-     *
-     * See locales on:
-     * https://github.com/unicode-org/cldr-json/blob/main/cldr-json/cldr-core/availableLocales.json
-     * https://www.iana.org/assignments/language-subtag-registry/language-subtag-registry
-     * https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r2/core/res/res/values/locale_config.xml
-     * https://iso639-3.sil.org/code_tables/639/data/all
-    */
-    open var lang = "en"
+    open var lang = "en" // ISO_639_1 check SubtitleHelper
 
     /**If link is stored in the "data" string, so links can be instantly loaded*/
     open val instantLinkLoading = false
@@ -593,16 +557,6 @@ abstract class MainAPI {
         request: MainPageRequest,
     ): HomePageResponse? {
         throw NotImplementedError()
-    }
-
-    /** Paginated search, starts with page: 1 */
-    open suspend fun search(query: String, page: Int): SearchResponseList? {
-        val searchResults = search(query) ?: return null
-
-        return newSearchResponseList(
-            searchResults,
-            false
-        )
     }
 
     // @WorkerThread
@@ -739,7 +693,7 @@ fun capitalizeStringNullable(str: String?): String? {
     if (str == null)
         return null
     return try {
-        str.replaceFirstChar(Char::titlecase)
+        str.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
     } catch (e: Exception) {
         str
     }
@@ -748,7 +702,7 @@ fun capitalizeStringNullable(str: String?): String? {
 fun fixTitle(str: String): String {
     return str.split(" ").joinToString(" ") {
         it.lowercase()
-            .replaceFirstChar(Char::titlecase)
+            .replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase(Locale.getDefault()) else it }
     }
 }
 
@@ -833,10 +787,6 @@ class Score private constructor(
     override fun hashCode(): Int = this.data.hashCode()
     override fun equals(other: Any?): Boolean = other is Score && this.data == other.data
 
-    @Deprecated(
-        "toOld() is deprecated. Use other Score methods instead.",
-        level = DeprecationLevel.ERROR
-    )
     fun toOld(): Int = toInt(10000)
 
     fun toByte(maxScore: Int): Byte = toLong(maxScore).toByte()
@@ -892,8 +842,8 @@ class Score private constructor(
             number /= 10L
         }
 
-        var trailingZeros = MAX_ZEROS - decimals
-        for (i in (MAX_ZEROS - decimals) until chars.size) {
+        var trailingZeros = 0
+        for (i in chars.indices) {
             if (chars[i] != '0') {
                 break
             }
@@ -935,10 +885,6 @@ class Score private constructor(
         const val MAX_ZEROS: Int = 9
         private const val TAG: String = "Score"
 
-        @Deprecated(
-            "Score.fromOld is deprecated. Use other Score.from* methods instead.",
-            level = DeprecationLevel.ERROR
-        )
         fun fromOld(value: Int?): Score? {
             if (value == null) return null
             if (value < 0 || value > 10000) {
@@ -1107,7 +1053,6 @@ fun TvType.isAnimeOp(): Boolean {
 /** Data class for the Subtitle file info.
  * @property lang Subtitle file language.
  * @property url Subtitle file url to download/load the file.
- * @see newSubtitleFile
  * */
 @ConsistentCopyVisibility
 data class SubtitleFile private constructor(
@@ -1115,12 +1060,8 @@ data class SubtitleFile private constructor(
     var url: String,
     var headers: Map<String, String>?
 ) {
-    @Deprecated("Use newSubtitleFile method", level = DeprecationLevel.WARNING)
+    /** Backwards compatible constructor, mark this as deprecated when new stable comes out */
     constructor(lang: String, url: String) : this(lang = lang, url = url, headers = null)
-
-    /** Language code to properly filter auto select / download subtitles */
-    val langTag: String?
-        get() = fromCodeToLangTagIETF(lang) ?: fromLanguageToTagIETF(lang, true)
 
     /** Backwards compatible copy */
     fun copy(
@@ -1129,12 +1070,13 @@ data class SubtitleFile private constructor(
 }
 
 // No `MainAPI.` to be able to use this in extractors
+@Prerelease
 suspend fun newSubtitleFile(
     lang: String,
     url: String,
     initializer: suspend SubtitleFile.() -> Unit = { }
 ): SubtitleFile {
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION_ERROR")
     val builder = SubtitleFile(
         lang, url
     )
@@ -1143,41 +1085,12 @@ suspend fun newSubtitleFile(
     return builder
 }
 
-/** Data class for the Audio file/track info.
- * @property lang Audio track language.
- * @property url Audio file url to download/load the file.
- * @property label Optional label to display (e.g., "English 5.1", "Japanese Stereo").
- * @property headers Optional headers for the audio file request.
- * @see newAudioFile
- * */
-@Prerelease
-@ConsistentCopyVisibility
-data class AudioFile internal constructor(
-    var url: String,
-    var headers: Map<String, String>? = null
-)
-
-/** Creates an AudioFile with optional initializer for setting additional properties.
- * @param url Audio file url.
- * @param initializer Lambda to configure additional properties like headers.
- * @return Configured AudioFile instance.
- * */
-@Prerelease
-suspend fun newAudioFile(
-    url: String,
-    initializer: suspend AudioFile.() -> Unit = { }
-): AudioFile {
-    val builder = AudioFile(url)
-    builder.initializer()
-    return builder
-}
-
 /** Data class for the Homepage response info.
  * @property items List of [HomePageList] items.
  * @property hasNext if there is a next page or not.
  * */
 data class HomePageResponse
-@Deprecated("Use newHomePageResponse method", level = DeprecationLevel.ERROR)
+@Deprecated("Use newHomePageResponse method", level = DeprecationLevel.WARNING)
 constructor(
     val items: List<HomePageList>,
     val hasNext: Boolean = false
@@ -1192,17 +1105,6 @@ data class HomePageList(
     val name: String,
     var list: List<SearchResponse>,
     val isHorizontalImages: Boolean = false
-)
-
-/** Data class for the Search results.
- * @property items list of [SearchResponse] items that will be added to the search row.
- * @property hasNext if there is a next page or not.
- * */
-data class SearchResponseList
-@Deprecated("Use newSearchResponseList method", level = DeprecationLevel.ERROR)
-constructor(
-    val items: List<SearchResponse>,
-    val hasNext: Boolean = false
 )
 
 /** enum class holds search quality.
@@ -1749,7 +1651,6 @@ data class TrailerData(
  * @property syncData Online sync services compatible with the media.
  * @property posterHeaders headers map used by network request to get the poster.
  * @property backgroundPosterUrl Url of the media background poster.
- * @property logoUrl Image URL used as a visual title replacement.If the logo loads successfully, it is shown instead of the text title. If the logo is null or fails to load, the text title is displayed.
  * @property contentRating content rating of the media, appears on result page.
  * @property uniqueUrl The key used for storing the persistent data about an entry.
  * On older versions `url` was used instead, but this was added to support JSON that can change as the url parameter.
@@ -1776,30 +1677,22 @@ interface LoadResponse {
     var syncData: MutableMap<String, String>
     var posterHeaders: Map<String, String>?
     var backgroundPosterUrl: String?
-
-    @Prerelease
-    var logoUrl: String?
     var contentRating: String?
 
     var uniqueUrl: String
 
     @Deprecated(
         "`rating` is the old scoring system, use score instead",
-        replaceWith = ReplaceWith("score"),
-        level = DeprecationLevel.ERROR
+        replaceWith = ReplaceWith("score")
     )
     var rating: Int?
         set(value) {
-            @Suppress("DEPRECATION_ERROR")
             this.score = Score.fromOld(value)
         }
-        @Suppress("DEPRECATION_ERROR")
         get() = score?.toOld()
 
     companion object {
         var malIdPrefix = "" //malApi.idPrefix
-
-        var kitsuIdPrefix = "" //kitsuApi.idPrefix
         var aniListIdPrefix = "" //aniListApi.idPrefix
         var simklIdPrefix = "" //simklApi.idPrefix
         var isTrailersEnabled = true
@@ -1860,9 +1753,6 @@ interface LoadResponse {
             return this.syncData[malIdPrefix]
         }
 
-        fun LoadResponse.getKitsuId(): String? {
-            return this.syncData[kitsuIdPrefix]
-        }
         fun LoadResponse.getAniListId(): String? {
             return this.syncData[aniListIdPrefix]
         }
@@ -1882,11 +1772,6 @@ interface LoadResponse {
         fun LoadResponse.addMalId(id: Int?) {
             this.syncData[malIdPrefix] = (id ?: return).toString()
             this.addSimklId(SimklSyncServices.Mal, id.toString())
-        }
-
-        @Prerelease
-        fun LoadResponse.addKitsuId(id: Int?) {
-            this.syncData[kitsuIdPrefix] = (id ?: return).toString()
         }
 
         fun LoadResponse.addAniListId(id: Int?) {
@@ -1993,6 +1878,16 @@ interface LoadResponse {
             this.addSimklId(SimklSyncServices.Imdb, id)
         }
 
+        @Deprecated("Outdated API due to misspelling", ReplaceWith("addTraktId(id)"))
+        fun LoadResponse.addTrackId(id: String?) {
+            this.addTraktId(id)
+        }
+
+        @Deprecated("Outdated API due to missing capitalization", ReplaceWith("addKitsuId(id)"))
+        fun LoadResponse.addkitsuId(id: String?) {
+            this.addKitsuId(id)
+        }
+
         @Suppress("UNUSED_PARAMETER")
         fun LoadResponse.addTraktId(id: String?) {
             // TODO add Trakt sync
@@ -2016,22 +1911,12 @@ interface LoadResponse {
             this.score = score
         }
 
-        @Deprecated(
-            "Use addScore",
-            replaceWith = ReplaceWith("addScore"),
-            level = DeprecationLevel.ERROR
-        )
         fun LoadResponse.addRating(text: String?) {
             this.score = Score.from10(text)
         }
 
-        @Deprecated(
-            "Use addScore",
-            replaceWith = ReplaceWith("addScore"),
-            level = DeprecationLevel.ERROR
-        )
+        @Deprecated("Use addScore", replaceWith = ReplaceWith("addScore"))
         fun LoadResponse.addRating(value: Int?) {
-            @Suppress("DEPRECATION_ERROR")
             this.score = Score.fromOld(value)
         }
 
@@ -2162,7 +2047,20 @@ data class NextAiring(
     val episode: Int,
     val unixTime: Long,
     val season: Int? = null,
-)
+) {
+    /**
+     * Secondary constructor for backwards compatibility without season.
+     *  TODO Remove this constructor after there is a new stable release and extensions are updated to support season.
+     */
+    constructor(
+        episode: Int,
+        unixTime: Long,
+    ) : this(
+        episode,
+        unixTime,
+        null
+    )
+}
 
 /** Data class holds season info.
  * @param season To be mapped with episode season, not shown in UI if displaySeason is defined
@@ -2232,10 +2130,61 @@ constructor(
     override var syncData: MutableMap<String, String> = mutableMapOf(),
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
-    override var logoUrl: String? = null,
     override var contentRating: String? = null,
     override var uniqueUrl: String = url
-) : LoadResponse
+) : LoadResponse {
+    /**
+     * Secondary constructor for backwards compatibility without contentRating.
+     * Remove this constructor after there is a new stable release and extensions are updated to support contentRating.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    @Deprecated(
+        "Use newTorrentLoadResponse method with contentRating included",
+        level = DeprecationLevel.ERROR
+    )
+    constructor(
+        name: String,
+        url: String,
+        apiName: String,
+        magnet: String?,
+        torrent: String?,
+        plot: String?,
+        type: TvType = TvType.Torrent,
+        posterUrl: String? = null,
+        year: Int? = null,
+        rating: Int? = null,
+        tags: List<String>? = null,
+        duration: Int? = null,
+        trailers: MutableList<TrailerData> = mutableListOf(),
+        recommendations: List<SearchResponse>? = null,
+        actors: List<ActorData>? = null,
+        comingSoon: Boolean = false,
+        syncData: MutableMap<String, String> = mutableMapOf(),
+        posterHeaders: Map<String, String>? = null,
+        backgroundPosterUrl: String? = null,
+    ) : this(
+        name,
+        url,
+        apiName,
+        magnet,
+        torrent,
+        plot,
+        type,
+        posterUrl,
+        year,
+        Score.fromOld(rating),
+        tags,
+        duration,
+        trailers,
+        recommendations,
+        actors,
+        comingSoon,
+        syncData,
+        posterHeaders,
+        backgroundPosterUrl,
+        null
+    )
+}
 
 suspend fun MainAPI.newTorrentLoadResponse(
     name: String,
@@ -2293,7 +2242,6 @@ constructor(
     override var nextAiring: NextAiring? = null,
     override var seasonNames: List<SeasonData>? = null,
     override var backgroundPosterUrl: String? = null,
-    override var logoUrl: String? = null,
     override var contentRating: String? = null,
     override var uniqueUrl: String = url
 ) : LoadResponse, EpisodeResponse {
@@ -2322,6 +2270,68 @@ constructor(
             }
         } + episode
     }
+
+    /**
+     * Secondary constructor for backwards compatibility without contentRating.
+     * Remove this constructor after there is a new stable release and extensions are updated to support contentRating.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    @Deprecated(
+        "Use newAnimeLoadResponse method with contentRating included",
+        level = DeprecationLevel.ERROR
+    )
+    constructor(
+        engName: String? = null,
+        japName: String? = null,
+        name: String,
+        url: String,
+        apiName: String,
+        type: TvType,
+        posterUrl: String? = null,
+        year: Int? = null,
+        episodes: MutableMap<DubStatus, List<Episode>> = mutableMapOf(),
+        showStatus: ShowStatus? = null,
+        plot: String? = null,
+        tags: List<String>? = null,
+        synonyms: List<String>? = null,
+        rating: Int? = null,
+        duration: Int? = null,
+        trailers: MutableList<TrailerData> = mutableListOf(),
+        recommendations: List<SearchResponse>? = null,
+        actors: List<ActorData>? = null,
+        comingSoon: Boolean = false,
+        syncData: MutableMap<String, String> = mutableMapOf(),
+        posterHeaders: Map<String, String>? = null,
+        nextAiring: NextAiring? = null,
+        seasonNames: List<SeasonData>? = null,
+        backgroundPosterUrl: String? = null,
+    ) : this(
+        engName,
+        japName,
+        name,
+        url,
+        apiName,
+        type,
+        posterUrl,
+        year,
+        episodes,
+        showStatus,
+        plot,
+        tags,
+        synonyms,
+        Score.fromOld(rating),
+        duration,
+        trailers,
+        recommendations,
+        actors,
+        comingSoon,
+        syncData,
+        posterHeaders,
+        nextAiring,
+        seasonNames,
+        backgroundPosterUrl,
+        null
+    )
 }
 
 /**
@@ -2379,10 +2389,59 @@ constructor(
     override var syncData: MutableMap<String, String> = mutableMapOf(),
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
-    override var logoUrl: String? = null,
     override var contentRating: String? = null,
     override var uniqueUrl: String = url
-) : LoadResponse
+) : LoadResponse {
+    /**
+     * Secondary constructor for backwards compatibility without contentRating.
+     * Remove this constructor after there is a new stable release and extensions are updated to support contentRating.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    @Deprecated(
+        "Use newLiveStreamLoadResponse method with contentRating included",
+        level = DeprecationLevel.ERROR
+    )
+    constructor(
+        name: String,
+        url: String,
+        apiName: String,
+        dataUrl: String,
+        posterUrl: String? = null,
+        year: Int? = null,
+        plot: String? = null,
+        type: TvType = TvType.Live,
+        rating: Int? = null,
+        tags: List<String>? = null,
+        duration: Int? = null,
+        trailers: MutableList<TrailerData> = mutableListOf(),
+        recommendations: List<SearchResponse>? = null,
+        actors: List<ActorData>? = null,
+        comingSoon: Boolean = false,
+        syncData: MutableMap<String, String> = mutableMapOf(),
+        posterHeaders: Map<String, String>? = null,
+        backgroundPosterUrl: String? = null,
+    ) : this(
+        name,
+        url,
+        apiName,
+        dataUrl,
+        posterUrl,
+        year,
+        plot,
+        type,
+        Score.fromOld(rating),
+        tags,
+        duration,
+        trailers,
+        recommendations,
+        actors,
+        comingSoon,
+        syncData,
+        posterHeaders,
+        backgroundPosterUrl,
+        null
+    )
+}
 
 suspend fun MainAPI.newLiveStreamLoadResponse(
     name: String,
@@ -2428,10 +2487,59 @@ constructor(
     override var syncData: MutableMap<String, String> = mutableMapOf(),
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
-    override var logoUrl: String? = null,
     override var contentRating: String? = null,
     override var uniqueUrl: String = url
-) : LoadResponse
+) : LoadResponse {
+    /**
+     * Secondary constructor for backwards compatibility without contentRating.
+     * Remove this constructor after there is a new stable release and extensions are updated to support contentRating.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    @Deprecated(
+        "Use newMovieLoadResponse method with contentRating included",
+        level = DeprecationLevel.ERROR
+    )
+    constructor(
+        name: String,
+        url: String,
+        apiName: String,
+        type: TvType,
+        dataUrl: String,
+        posterUrl: String? = null,
+        year: Int? = null,
+        plot: String? = null,
+        rating: Int? = null,
+        tags: List<String>? = null,
+        duration: Int? = null,
+        trailers: MutableList<TrailerData> = mutableListOf(),
+        recommendations: List<SearchResponse>? = null,
+        actors: List<ActorData>? = null,
+        comingSoon: Boolean = false,
+        syncData: MutableMap<String, String> = mutableMapOf(),
+        posterHeaders: Map<String, String>? = null,
+        backgroundPosterUrl: String? = null,
+    ) : this(
+        name,
+        url,
+        apiName,
+        type,
+        dataUrl,
+        posterUrl,
+        year,
+        plot,
+        Score.fromOld(rating),
+        tags,
+        duration,
+        trailers,
+        recommendations,
+        actors,
+        comingSoon,
+        syncData,
+        posterHeaders,
+        backgroundPosterUrl,
+        null
+    )
+}
 
 suspend fun <T> MainAPI.newMovieLoadResponse(
     name: String,
@@ -2509,19 +2617,37 @@ constructor(
 ) {
     @Deprecated(
         "`rating` is the old scoring system, use score instead",
-        replaceWith = ReplaceWith("score"),
-        level = DeprecationLevel.ERROR
+        replaceWith = ReplaceWith("score")
     )
     var rating: Int?
         set(value) {
             this.score = Score.from(value, 100)
         }
         get() = score?.toInt(100)
+
+    /**
+     * Secondary constructor for backwards compatibility without runTime.
+     *  TODO Remove this constructor after there is a new stable release and extensions are updated to support runTime.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    @Deprecated("Use newEpisode method", level = DeprecationLevel.ERROR)
+    constructor(
+        data: String,
+        name: String? = null,
+        season: Int? = null,
+        episode: Int? = null,
+        posterUrl: String? = null,
+        rating: Int? = null,
+        description: String? = null,
+        date: Long? = null,
+    ) : this(
+        data, name, season, episode, posterUrl, Score.fromOld(rating), description, date, null
+    )
 }
 
 fun Episode.addDate(date: String?, format: String = "yyyy-MM-dd") {
     try {
-        this.date = SimpleDateFormat(format, Locale.getDefault()).parse(date ?: return)?.time
+        this.date = SimpleDateFormat(format).parse(date ?: return)?.time
     } catch (e: Exception) {
         logError(e)
     }
@@ -2608,7 +2734,6 @@ constructor(
     override var nextAiring: NextAiring? = null,
     override var seasonNames: List<SeasonData>? = null,
     override var backgroundPosterUrl: String? = null,
-    override var logoUrl: String? = null,
     override var contentRating: String? = null,
     override var uniqueUrl: String = url
 ) : LoadResponse, EpisodeResponse {
@@ -2633,6 +2758,62 @@ constructor(
             episodeSeason in 1..<season
         } + episode
     }
+
+    /**
+     * Secondary constructor for backwards compatibility without contentRating.
+     * Remove this constructor after there is a new stable release and extensions are updated to support contentRating.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    @Deprecated(
+        "Use newTvSeriesLoadResponse method with contentRating included",
+        level = DeprecationLevel.ERROR
+    )
+    constructor(
+        name: String,
+        url: String,
+        apiName: String,
+        type: TvType,
+        episodes: List<Episode>,
+        posterUrl: String? = null,
+        year: Int? = null,
+        plot: String? = null,
+        showStatus: ShowStatus? = null,
+        rating: Int? = null,
+        tags: List<String>? = null,
+        duration: Int? = null,
+        trailers: MutableList<TrailerData> = mutableListOf(),
+        recommendations: List<SearchResponse>? = null,
+        actors: List<ActorData>? = null,
+        comingSoon: Boolean = false,
+        syncData: MutableMap<String, String> = mutableMapOf(),
+        posterHeaders: Map<String, String>? = null,
+        nextAiring: NextAiring? = null,
+        seasonNames: List<SeasonData>? = null,
+        backgroundPosterUrl: String? = null,
+    ) : this(
+        name,
+        url,
+        apiName,
+        type,
+        episodes,
+        posterUrl,
+        year,
+        plot,
+        showStatus,
+        Score.fromOld(rating),
+        tags,
+        duration,
+        trailers,
+        recommendations,
+        actors,
+        comingSoon,
+        syncData,
+        posterHeaders,
+        nextAiring,
+        seasonNames,
+        backgroundPosterUrl,
+        null
+    )
 }
 
 suspend fun MainAPI.newTvSeriesLoadResponse(
@@ -2664,16 +2845,11 @@ fun fetchUrls(text: String?): List<String> {
     return linkRegex.findAll(text).map { it.value.trim().removeSurrounding("\"") }.toList()
 }
 
-@Deprecated(
-    "toRatingInt() is deprecated. Use new score API instead.",
-    level = DeprecationLevel.ERROR
-)
 fun String?.toRatingInt(): Int? =
     this?.replace(" ", "")?.trim()?.toDoubleOrNull()?.absoluteValue?.times(1000f)?.toInt()
 
 data class Tracker(
     val malId: Int? = null,
-    val kitsuId: String? = null,
     val aniId: String? = null,
     val image: String? = null,
     val cover: String? = null,

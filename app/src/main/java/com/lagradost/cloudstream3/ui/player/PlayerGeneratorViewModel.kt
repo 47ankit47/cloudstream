@@ -81,10 +81,6 @@ class PlayerGeneratorViewModel : ViewModel() {
         return generator?.hasNext()
     }
 
-    fun hasPrevEpisode(): Boolean? {
-        return generator?.hasPrev()
-    }
-
     fun preLoadNextLinks() {
         val id = getId()
         // Do not preload if already loading
@@ -134,16 +130,6 @@ class PlayerGeneratorViewModel : ViewModel() {
             if (generator?.hasNext() == false) return@safe null
             generator?.getCurrent(offset = 1)
         }
-    }
-
-    fun loadThisEpisode(index:Int) {
-        generator?.goto(index)
-        loadLinks()
-    }
-
-    fun getCurrentIndex():Int?{
-        val repoGen = generator as? RepoLinkGenerator ?: return null
-        return repoGen.videoIndex
     }
 
     fun attachGenerator(newGenerator: IGenerator?) {

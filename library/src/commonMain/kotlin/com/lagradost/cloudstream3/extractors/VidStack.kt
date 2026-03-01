@@ -3,12 +3,10 @@ package com.lagradost.cloudstream3.extractors
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
-import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
-import com.lagradost.cloudstream3.utils.fixUrl
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import java.net.URI
 import javax.crypto.Cipher
@@ -54,31 +52,16 @@ open class VidStack : ExtractorApi() {
         val m3u8 = Regex("\"source\":\"(.*?)\"").find(decryptedText)
             ?.groupValues?.get(1)
             ?.replace("\\/", "/") ?: ""
-        val subtitlePattern = Regex("\"([^\"]+)\":\\s*\"([^\"]+)\"")
-        val subtitleSection = Regex("\"subtitle\":\\{(.*?)\\}").find(decryptedText)?.groupValues?.get(1)
-
-        subtitleSection?.let { section ->
-            subtitlePattern.findAll(section).forEach { match ->
-                val lang = match.groupValues[1]
-                val rawPath = match.groupValues[2].split("#")[0]
-                if (rawPath.isNotEmpty()) {
-                    val path = rawPath.replace("\\/", "/")
-                    val subUrl = "$mainUrl$path"
-                    subtitleCallback(newSubtitleFile(lang, fixUrl(subUrl)))
-                }
-            }
-        }
 
         callback.invoke(
-            newExtractorLink(
-                source = this.name,
-                name = this.name,
-                url = m3u8,
-                type = ExtractorLinkType.M3U8
-            ) {
-                this.referer = url
-                this.quality = Qualities.Unknown.value
-            }
+            ExtractorLink(
+                this.name,
+                this.name,
+                m3u8,
+                url,
+                Qualities.P1080.value,
+                type = ExtractorLinkType.M3U8,
+            )
         )
     }
 

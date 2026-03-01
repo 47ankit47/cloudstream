@@ -38,16 +38,15 @@ import androidx.media3.common.Format.NO_VALUE
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerNotificationManager
 import androidx.media3.ui.PlayerNotificationManager.EXTRA_INSTANCE_ID
 import androidx.media3.ui.PlayerNotificationManager.MediaDescriptionAdapter
 import androidx.preference.PreferenceManager
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
-import com.lagradost.cloudstream3.CloudStreamApp
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.AcraApplication
+import com.lagradost.cloudstream3.AcraApplication.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
@@ -74,51 +73,40 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities
 import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities.SubtitleSearch
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.subtitleProviders
-import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
 import com.lagradost.cloudstream3.ui.player.CS3IPlayer.Companion.preferredAudioTrackLanguage
 import com.lagradost.cloudstream3.ui.player.CustomDecoder.Companion.updateForcedEncoding
 import com.lagradost.cloudstream3.ui.player.PlayerSubtitleHelper.Companion.toSubtitleMimeType
-import com.lagradost.cloudstream3.ui.player.source_priority.LinkSource
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
-import com.lagradost.cloudstream3.ui.result.ACTION_CLICK_DEFAULT
-import com.lagradost.cloudstream3.ui.result.EpisodeAdapter
-import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
 import com.lagradost.cloudstream3.ui.result.ResultFragment
-import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.SyncViewModel
-import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.subtitles.SUBTITLE_AUTO_SELECT_KEY
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
-import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.getAutoSelectLanguageTagIETF
+import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.getAutoSelectLanguageISO639_1
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.sortSubs
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.EpisodeSkip
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
-import com.lagradost.cloudstream3.utils.SubtitleHelper.fromTagToEnglishLanguageName
-import com.lagradost.cloudstream3.utils.SubtitleHelper.fromTagToLanguageName
+import com.lagradost.cloudstream3.utils.SubtitleHelper.fromTwoLettersToLanguage
 import com.lagradost.cloudstream3.utils.SubtitleHelper.languages
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
-import com.lagradost.cloudstream3.utils.downloader.DownloadUtils.getImageBitmapFromUrl
+import com.lagradost.cloudstream3.utils.VideoDownloadManager.getImageBitmapFromUrl
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.safefile.SafeFile
@@ -130,7 +118,8 @@ import java.io.Serializable
 import java.util.Calendar
 import kotlin.math.abs
 
-@OptIn(UnstableApi::class)
+
+@UnstableApi
 class GeneratorPlayer : FullScreenPlayer() {
     companion object {
         const val NOTIFICATION_ID = 2326
@@ -152,11 +141,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
 
+    private var titleRez = 3
     private var limitTitle = 0
-    private var showTitle = false
-    private var showName = false
-    private var showResolution = false
-    private var showMediaInfo = false
 
     private lateinit var viewModel: PlayerGeneratorViewModel //by activityViewModels()
     private lateinit var sync: SyncViewModel
@@ -173,7 +159,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var preferredAutoSelectSubtitles: String? = null // null means do nothing, "" means none
 
     private var binding: FragmentPlayerBinding? = null
-    private var allMeta: List<ResultEpisode>? = null
+
     private fun startLoading() {
         player.release()
         currentSelectedSubtitles = null
@@ -182,19 +168,27 @@ class GeneratorPlayer : FullScreenPlayer() {
         binding?.playerLoadingOverlay?.isVisible = true
     }
 
-    private fun setSubtitles(subtitle: SubtitleData?, userInitiated: Boolean): Boolean {
-        // If subtitle is changed and user initiated -> Save the language
-        if (subtitle != currentSelectedSubtitles && userInitiated) {
-            val subtitleLanguageTagIETF = if (subtitle == null) {
-                "" // -> No Subtitles
+    private fun setSubtitles(subtitle: SubtitleData?): Boolean {
+        // If subtitle is changed -> Save the language
+        if (subtitle != currentSelectedSubtitles) {
+            val subtitleLanguage639 = if (subtitle == null) {
+                // "" is No Subtitles
+                ""
+            } else if (subtitle.languageCode != null) {
+                // Could be "English 4" which is why it is trimmed.
+                val trimmedLanguage = subtitle.languageCode.replace(Regex("\\d"), "").trim()
+
+                languages.firstOrNull { language ->
+                    language.languageName.equals(trimmedLanguage, ignoreCase = true) ||
+                            language.ISO_639_1 == subtitle.languageCode
+                }?.ISO_639_1
             } else {
-                subtitle.getIETF_tag()
+                null
             }
 
-            if (subtitleLanguageTagIETF != null) {
-                Log.i(TAG, "Set SUBTITLE_AUTO_SELECT_KEY to '$subtitleLanguageTagIETF'")
-                setKey(SUBTITLE_AUTO_SELECT_KEY, subtitleLanguageTagIETF)
-                preferredAutoSelectSubtitles = subtitleLanguageTagIETF
+            if (subtitleLanguage639 != null) {
+                setKey(SUBTITLE_AUTO_SELECT_KEY, subtitleLanguage639)
+                preferredAutoSelectSubtitles = subtitleLanguage639
             }
         }
 
@@ -216,7 +210,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (tracks.allAudioTracks.any { it.language == preferredAudioTrackLanguage }) {
             player.setPreferredAudioTrack(preferredAudioTrackLanguage)
         }
-        updatePlayerInfo()
     }
 
     override fun playerStatusChanged() {
@@ -227,11 +220,11 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun noSubtitles(): Boolean {
-        return setSubtitles(null, true)
+        return setSubtitles(null)
     }
 
     private fun getPos(): Long {
-        val durPos = getViewPos(viewModel.getId()) ?: return 0L
+        val durPos = DataStoreHelper.getViewPos(viewModel.getId()) ?: return 0L
         if (durPos.duration == 0L) return 0L
         if (durPos.position * 100L / durPos.duration > 95L) {
             return 0L
@@ -261,15 +254,21 @@ class GeneratorPlayer : FullScreenPlayer() {
     ): PendingIntent {
         val intent: Intent = Intent(action).setPackage(context.packageName)
         intent.putExtra(EXTRA_INSTANCE_ID, instanceId)
-        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val pendingFlags = if (Util.SDK_INT >= 23) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else PendingIntent.FLAG_UPDATE_CURRENT
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
 
         return PendingIntent.getBroadcast(context, instanceId, intent, pendingFlags)
     }
 
+    @OptIn(UnstableApi::class)
+    @UnstableApi
     private var cachedPlayerNotificationManager: PlayerNotificationManager? = null
 
+    @OptIn(UnstableApi::class)
+    @UnstableApi
     private fun getMediaNotification(context: Context): PlayerNotificationManager {
         val cache = cachedPlayerNotificationManager
         if (cache != null) return cache
@@ -496,9 +495,6 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.downloadHeader?.isVisible = false
         playerBinding?.downloadHeaderToggle?.isVisible = isTorrent
-        if (!isLayout(PHONE)) {
-            playerBinding?.downloadBothHeader?.isVisible = isTorrent
-        }
 
         showDownloadProgress(DownloadEvent(0, 0, 0, null))
 
@@ -506,12 +502,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         currentSelectedLink = link
         currentMeta = viewModel.getMeta()
         nextMeta = viewModel.getNextMeta()
-        allMeta = viewModel.getAllMeta()?.filterIsInstance<ResultEpisode>()?.map { episode ->
-            // Refresh all the episodes watch duration
-            getViewPos(episode.id)?.let { data ->
-                episode.copy(position = data.position, duration = data.duration)
-            } ?: episode
-        }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         isActive = true
         setPlayerDimen(null)
@@ -539,17 +529,35 @@ class GeneratorPlayer : FullScreenPlayer() {
             )
         }
 
-        if (!sameEpisode) {
-            player.addTimeStamps(emptyList()) // clear stamps
-            // Resets subtitle delay, as we watch some other content
-            player.setSubtitleOffset(0)
-        }
+        if (!sameEpisode)
+            player.addTimeStamps(listOf()) // clear stamps
+    }
+
+    private fun closestQuality(target: Int?): Qualities {
+        if (target == null) return Qualities.Unknown
+        return Qualities.entries.minBy { abs(it.value - target) }
+    }
+
+    private fun getLinkPriority(
+        qualityProfile: Int,
+        link: Pair<ExtractorLink?, ExtractorUri?>
+    ): Int {
+        val (linkData, _) = link
+
+        val qualityPriority = QualityDataHelper.getQualityPriority(
+            qualityProfile,
+            closestQuality(linkData?.quality)
+        )
+        val sourcePriority =
+            QualityDataHelper.getSourcePriority(qualityProfile, linkData?.source)
+
+        // negative because we want to sort highest quality first
+        return qualityPriority + sourcePriority
     }
 
     private fun sortLinks(qualityProfile: Int): List<Pair<ExtractorLink?, ExtractorUri?>> {
         return currentLinks.sortedBy {
-            // negative because we want to sort highest quality first
-            -getLinkPriority(qualityProfile, it.first)
+            -getLinkPriority(qualityProfile, it)
         }
     }
 
@@ -587,7 +595,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (entry.lang.isBlank() || !withLanguage) {
             return entry.name
         }
-        val language = fromTagToLanguageName(entry.lang.trim()) ?: entry.lang
+        val language = fromTwoLettersToLanguage(entry.lang.trim()) ?: entry.lang
         return "$language ${entry.name}"
     }
 
@@ -597,14 +605,14 @@ class GeneratorPlayer : FullScreenPlayer() {
         val providers = subsProviders.toList()
         val isSingleProvider = subsProviders.size == 1
 
-        val dialog = Dialog(context, R.style.DialogFullscreenPlayer)
+        val dialog = Dialog(context, R.style.AlertDialogCustomBlack)
         val binding =
             DialogOnlineSubtitlesBinding.inflate(LayoutInflater.from(context), null, false)
         dialog.setContentView(binding.root)
-        fixSystemBarsPadding(binding.root)
 
         var currentSubtitles: List<AbstractSubtitleEntities.SubtitleEntity> = emptyList()
         var currentSubtitle: AbstractSubtitleEntities.SubtitleEntity? = null
+
 
         val layout = R.layout.sort_bottom_single_choice_double_text
         val arrayAdapter =
@@ -644,7 +652,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     mainTextView?.text = item?.let { getName(it, false) }
 
                     val language =
-                        item?.let { fromTagToLanguageName(it.lang) ?: it.lang } ?: ""
+                        item?.let { fromTwoLettersToLanguage(it.lang.trim()) ?: it.lang } ?: ""
                     val providerSuffix =
                         if (isSingleProvider || item == null) "" else " · ${item.source}"
                     secondaryTextView?.text = language + providerSuffix
@@ -666,7 +674,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             currentSubtitle = currentSubtitles.getOrNull(position) ?: return@setOnItemClickListener
         }
 
-        var currentLanguageTagIETF: String = getAutoSelectLanguageTagIETF()
+        var currentLanguageTwoLetters: String = getAutoSelectLanguageISO639_1()
 
 
         fun setSubtitlesList(list: List<AbstractSubtitleEntities.SubtitleEntity>) {
@@ -731,7 +739,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                             aniListId = loadResponse?.getAniListId()?.toInt(),
                             epNumber = currentTempMeta.episode,
                             seasonNumber = currentTempMeta.season,
-                            lang = currentLanguageTagIETF.ifBlank { null },
+                            lang = currentLanguageTwoLetters.ifBlank { null },
                             year = viewModel.currentSubtitleYear.value
                         )
 
@@ -779,22 +787,15 @@ class GeneratorPlayer : FullScreenPlayer() {
         })
 
         binding.searchFilter.setOnClickListener { view ->
-            val languagesTagName =
-                languages
-                    .map { Pair(it.IETF_tag, it.nameNextToFlagEmoji()) }
-                    .sortedBy {
-                        it.second.substringAfter("\u00a0").lowercase()
-                    } // name ignoring flag emoji
-            val (langTagsIETF, langNames) = languagesTagName.unzip()
-
+            val lang639_1 = languages.map { it.ISO_639_1 }
             activity?.showDialog(
-                langNames,
-                langTagsIETF.indexOf(currentLanguageTagIETF),
+                languages.map { it.languageName },
+                lang639_1.indexOf(currentLanguageTwoLetters),
                 view?.context?.getString(R.string.subs_subtitle_languages)
                     ?: return@setOnClickListener,
                 true,
                 { }) { index ->
-                currentLanguageTagIETF = langTagsIETF[index]
+                currentLanguageTwoLetters = lang639_1[index]
                 binding.subtitlesSearch.setQuery(binding.subtitlesSearch.query, true)
             }
         }
@@ -817,7 +818,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                         origin = resource.origin,
                                         mimeType = resource.url.toSubtitleMimeType(),
                                         headers = currentSubtitle.headers,
-                                        languageCode = currentSubtitle.lang
+                                        currentSubtitle.lang
                                     )
                                 }
                                 if (subtitles.isEmpty()) {
@@ -853,6 +854,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         //dialog.subtitles_search_year?.setText(currentTempMeta.year)
     }
 
+    @OptIn(UnstableApi::class)
     private fun openSubPicker() {
         try {
             subsPathPicker.launch(
@@ -890,7 +892,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         player.saveData()
         player.reloadPlayer(ctx)
 
-        setSubtitles(selectedSubtitle, false)
+        setSubtitles(selectedSubtitle)
         viewModel.addSubtitles(subtitleData.toSet())
 
         selectSourceDialog?.dismissSafe()
@@ -907,7 +909,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             safe {
                 // It lies, it can be null if file manager quits.
                 if (uri == null) return@safe
-                val ctx = context ?: CloudStreamApp.context ?: return@safe
+                val ctx = context ?: AcraApplication.context ?: return@safe
                 // RW perms for the path
                 ctx.contentResolver.takePersistableUriPermission(
                     uri,
@@ -935,7 +937,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
     private var selectSourceDialog: Dialog? = null
-    // var selectTracksDialog: AlertDialog? = null
+//    var selectTracksDialog: AlertDialog? = null
 
 
     /** Will toast both when an error is found and when a subtitle is selected,
@@ -1018,12 +1020,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
                 val currentSubtitles = sortSubs(currentSubs)
 
-                val sourceDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
+                val sourceDialog = Dialog(ctx, R.style.AlertDialogCustomBlack)
                 val binding =
                     PlayerSelectSourceAndSubsBinding.inflate(LayoutInflater.from(ctx), null, false)
                 sourceDialog.setContentView(binding.root)
 
-                fixSystemBarsPadding(binding.root)
                 selectSourceDialog = sourceDialog
 
                 sourceDialog.show()
@@ -1044,9 +1045,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 binding.subtitleSettingsBtt.setOnClickListener {
                     safe {
-                        val subtitlesFragment = SubtitlesFragment()
-                        subtitlesFragment.systemBarsAddPadding = true
-                        subtitlesFragment.show(this.parentFragmentManager, "SubtitleSettings")
+                        SubtitlesFragment().show(this.parentFragmentManager, "SubtitleSettings")
                     }
                 }
 
@@ -1080,7 +1079,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     val metadata = getMetaData()
                     val queryName = metadata.name ?: currentLoadResponse?.name
                     if (queryName != null) {
-                        val currentLanguageTagIETF: String = getAutoSelectLanguageTagIETF()
+                        val currentLanguageTwoLetters: String = getAutoSelectLanguageISO639_1()
                         val loadFromFirstSubsFooter: TextView = layoutInflater.inflate(
                             R.layout.sort_bottom_footer_add_choice, null
                         ) as TextView
@@ -1100,7 +1099,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                     aniListId = currentLoadResponse?.getAniListId()?.toInt(),
                                     epNumber = metadata.episode,
                                     seasonNumber = metadata.season,
-                                    lang = currentLanguageTagIETF.ifBlank { null },
+                                    lang = currentLanguageTwoLetters.ifBlank { null },
                                     year = viewModel.currentSubtitleYear.value
                                 )
                             )
@@ -1199,7 +1198,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     subsOptionsArrayAdapter.clear()
 
                     val subtitleOptions =
-                        subtitlesGroupedList
+                        subtitlesGrouped.entries.toList()
                             .getOrNull(subtitleGroupIndex - 1)?.value?.map { subtitle ->
                                 val nameSuffix = subtitle.nameSuffix.html()
                                 nameSuffix.ifBlank {
@@ -1280,8 +1279,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                     val activity = activity ?: return@setOnClickListener
                     QualityProfileDialog(
                         activity,
-                        R.style.DialogFullscreenPlayer,
-                        currentLinks.mapNotNull { it.first?.let { extractorLink -> LinkSource(extractorLink) } },
+                        R.style.AlertDialogCustomBlack,
+                        currentLinks.mapNotNull { it.first },
                         currentQualityProfile
                     ) { profile ->
                         currentQualityProfile = profile.id
@@ -1335,15 +1334,18 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
 
                 binding.applyBtt.setOnClickListener {
-                    var init = sourceIndex != startSource
+                    var init = false
+                    if (sourceIndex != startSource) {
+                        init = true
+                    }
                     if (subtitleGroupIndex != subtitleGroupIndexStart || subtitleOptionIndex != subtitleOptionIndexStart) {
-                        init = init or if (subtitleGroupIndex <= 0) {
+                        init = init || if (subtitleGroupIndex <= 0) {
                             noSubtitles()
                         } else {
                             subtitlesGroupedList.getOrNull(subtitleGroupIndex - 1)?.value?.getOrNull(
                                 subtitleOptionIndex
                             )?.let {
-                                setSubtitles(it, true)
+                                setSubtitles(it)
                             } ?: false
                         }
                     }
@@ -1375,13 +1377,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val currentAudioTracks = tracks.allAudioTracks
                 val binding: PlayerSelectTracksBinding =
                     PlayerSelectTracksBinding.inflate(LayoutInflater.from(ctx), null, false)
-                val trackDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
+                val trackDialog = Dialog(ctx, R.style.AlertDialogCustomBlack)
                 trackDialog.setContentView(binding.root)
                 trackDialog.show()
 
-                fixSystemBarsPadding(binding.root)
-
-                // selectTracksDialog = tracksDialog
+//                selectTracksDialog = tracksDialog
 
                 val videosList = binding.videoTracksList
                 val audioList = binding.autoTracksList
@@ -1424,54 +1424,28 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 trackDialog.setOnDismissListener {
                     dismiss()
-                    // selectTracksDialog = null
+//                    selectTracksDialog = null
                 }
 
-                var audioIndexStart = currentAudioTracks.indexOfFirst { track ->
-                    track.id == tracks.currentAudioTrack?.id && 
-                    track.formatIndex == tracks.currentAudioTrack?.formatIndex
-                }.coerceAtLeast(0)
+                var audioIndexStart = currentAudioTracks.indexOf(tracks.currentAudioTrack).takeIf {
+                    it != -1
+                } ?: currentVideoTracks.indexOfFirst {
+                    tracks.currentAudioTrack?.id == it.id
+                }
 
-                val audioArrayAdapter = ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
+                val audioArrayAdapter =
+                    ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
 
-                audioArrayAdapter.addAll(currentAudioTracks.mapIndexed { index, track ->
-                    val language = track.language?.let { fromTagToLanguageName(it) ?: it } 
-                        ?: track.label 
-                        ?: "Audio"
-                    
-                    val codec = track.sampleMimeType?.let { mimeType ->
+                audioArrayAdapter.addAll(currentAudioTracks.mapIndexed { index, format ->
                     when {
-                            mimeType.contains("mp4a") || mimeType.contains("aac") -> "aac"
-                            mimeType.contains("ac-3") || mimeType.contains("ac3") -> "ac3"
-                            mimeType.contains("eac3-joc") -> "Dolby Atmos"
-                            mimeType.contains("eac3") -> "eac3"
-                            mimeType.contains("opus") -> "opus"
-                            mimeType.contains("vorbis") -> "vorbis"
-                            mimeType.contains("mp3") || mimeType.contains("mpeg") -> "mp3"
-                            mimeType.contains("flac") -> "flac"
-                            mimeType.contains("dts") -> "dts"
-                            else -> mimeType.substringAfter("/")
-                        }
-                    } ?: "codec?"
+                        format.label != null && format.language != null ->
+                            "${format.label} - [${fromTwoLettersToLanguage(format.language) ?: format.language}]"
 
-                    
-                    val channels: Int = track.channelCount ?: 0
-                    val channelConfig = when (channels) {
-                        1 -> "mono"
-                        2 -> "stereo"
-                        6 -> "5.1"
-                        8 -> "7.1"
-                        else -> "${channels}Ch"
+                        else -> format.label
+                            ?: format.language?.let { fromTwoLettersToLanguage(it) }
+                            ?: format.language
+                            ?: index.toString()
                     }
-
-                    listOfNotNull(
-                        "[$index]",
-                        language.replaceFirstChar { it.uppercaseChar() },
-                        codec.uppercase(),
-                        channelConfig.replaceFirstChar { it.uppercaseChar() }
-                    ).joinToString(" • ")
-                    
-                    "[$index] $language $codec $channelConfig"
                 })
 
                 audioList.adapter = audioArrayAdapter
@@ -1492,9 +1466,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 binding.applyBtt.setOnClickListener {
                     val currentTrack = currentAudioTracks.getOrNull(audioIndexStart)
                     player.setPreferredAudioTrack(
-                        currentTrack?.language, 
-                        currentTrack?.id,
-                        currentTrack?.formatIndex,
+                        currentTrack?.language, currentTrack?.id
                     )
 
                     val currentVideo = currentVideoTracks.getOrNull(videoIndex)
@@ -1503,6 +1475,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (width != NO_VALUE && height != NO_VALUE) {
                         player.setMaxVideoSize(width, height, currentVideo?.id)
                     }
+
                     trackDialog.dismissSafe(activity)
                 }
             }
@@ -1552,19 +1525,15 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun nextEpisode() {
-        if (viewModel.hasNextEpisode() == true) {
-            isNextEpisode = true
-            player.release()
-            viewModel.loadLinksNext()
-        }
+        isNextEpisode = true
+        player.release()
+        viewModel.loadLinksNext()
     }
 
     override fun prevEpisode() {
-        if (viewModel.hasPrevEpisode() == true) {
-            isNextEpisode = true
-            player.release()
-            viewModel.loadLinksPrev()
-        }
+        isNextEpisode = true
+        player.release()
+        viewModel.loadLinksPrev()
     }
 
     override fun hasNextMirror(): Boolean {
@@ -1617,15 +1586,49 @@ class GeneratorPlayer : FullScreenPlayer() {
                 viewModel.loadStamps(duration)
         }
 
+        viewModel.getId()?.let {
+            DataStoreHelper.setViewPos(it, position, duration)
+        }
+
         val percentage = position * 100L / duration
 
-        DataStoreHelper.setViewPosAndResume(
-            viewModel.getId(),
-            position,
-            duration,
-            currentMeta,
-            nextMeta
-        )
+        val nextEp = percentage >= NEXT_WATCH_EPISODE_PERCENTAGE
+        val resumeMeta = if (nextEp) nextMeta else currentMeta
+        if (resumeMeta == null && nextEp) {
+            // remove last watched as it is the last episode and you have watched too much
+            when (val newMeta = currentMeta) {
+                is ResultEpisode -> {
+                    DataStoreHelper.removeLastWatched(newMeta.parentId)
+                }
+
+                is ExtractorUri -> {
+                    DataStoreHelper.removeLastWatched(newMeta.parentId)
+                }
+            }
+        } else {
+            // save resume
+            when (resumeMeta) {
+                is ResultEpisode -> {
+                    DataStoreHelper.setLastWatched(
+                        resumeMeta.parentId,
+                        resumeMeta.id,
+                        resumeMeta.episode,
+                        resumeMeta.season,
+                        isFromDownload = false
+                    )
+                }
+
+                is ExtractorUri -> {
+                    DataStoreHelper.setLastWatched(
+                        resumeMeta.parentId,
+                        resumeMeta.id,
+                        resumeMeta.episode,
+                        resumeMeta.season,
+                        isFromDownload = true
+                    )
+                }
+            }
+        }
 
         var isOpVisible = false
         when (val meta = currentMeta) {
@@ -1654,12 +1657,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 playerBinding?.playerSkipEpisode?.isVisible =
                     !isOpVisible && viewModel.hasNextEpisode() == true
 
-            else -> {
-                val hasNextEpisode = viewModel.hasNextEpisode() == true
-                playerBinding?.playerGoForward?.isVisible = hasNextEpisode
-                playerBinding?.playerGoForwardRoot?.isVisible = hasNextEpisode
-            }
-
+            else ->
+                playerBinding?.playerGoForwardRoot?.isVisible = viewModel.hasNextEpisode() == true
         }
 
         if (percentage >= PRELOAD_NEXT_EPISODE_PERCENTAGE) {
@@ -1671,24 +1670,33 @@ class GeneratorPlayer : FullScreenPlayer() {
         subtitles: Set<SubtitleData>, settings: Boolean, downloads: Boolean
     ): SubtitleData? {
         val langCode = preferredAutoSelectSubtitles ?: return null
+        val lang = fromTwoLettersToLanguage(langCode) ?: return null
         if (downloads) {
-            return sortSubs(subtitles).firstOrNull { it.origin == SubtitleOrigin.DOWNLOADED_FILE && it.matchesLanguageCode(langCode) }
+            return subtitles.firstOrNull { sub ->
+                (sub.origin == SubtitleOrigin.DOWNLOADED_FILE && sub.name == context?.getString(
+                    R.string.default_subtitles
+                ))
+            }
         }
 
-        if (!settings) return null
+        sortSubs(subtitles).firstOrNull { sub ->
+            val t = sub.name.replace(Regex("[^A-Za-z]"), " ").trim()
+            (settings) && t == lang || t.startsWith(lang) || t == langCode
+        }?.let { sub ->
+            return sub
+        }
 
-        return sortSubs(subtitles).firstOrNull { it.matchesLanguageCode(langCode) }
+        return null
     }
-    
+
     private fun autoSelectFromSettings(): Boolean {
-        // auto select subtitle based on settings
+        // auto select subtitle based of settings
         val langCode = preferredAutoSelectSubtitles
         val current = player.getCurrentPreferredSubtitle()
         Log.i(TAG, "autoSelectFromSettings = $current")
         context?.let { ctx ->
-            // Only use the player preferred subtitle if it matches the available language
-            if (current != null && (langCode == null || current.matchesLanguageCode(langCode))) {
-                if (setSubtitles(current, false)) {
+            if (current != null) {
+                if (setSubtitles(current)) {
                     player.saveData()
                     player.reloadPlayer(ctx)
                     player.handleEvent(CSPlayerEvent.Play)
@@ -1698,7 +1706,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 getAutoSelectSubtitle(
                     currentSubs, settings = true, downloads = false
                 )?.let { sub ->
-                    if (setSubtitles(sub, false)) {
+                    if (setSubtitles(sub)) {
                         player.saveData()
                         player.reloadPlayer(ctx)
                         player.handleEvent(CSPlayerEvent.Play)
@@ -1714,7 +1722,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (player.getCurrentPreferredSubtitle() == null) {
             getAutoSelectSubtitle(currentSubs, settings = false, downloads = true)?.let { sub ->
                 context?.let { ctx ->
-                    if (setSubtitles(sub, false)) {
+                    if (setSubtitles(sub)) {
                         player.saveData()
                         player.reloadPlayer(ctx)
                         player.handleEvent(CSPlayerEvent.Play)
@@ -1732,14 +1740,6 @@ class GeneratorPlayer : FullScreenPlayer() {
             if (!autoSelectFromSettings()) {
                 autoSelectFromDownloads()
             }
-        }
-    }
-
-    private fun getHeaderName(): String? {
-        return when (val meta = currentMeta) {
-            is ResultEpisode -> meta.headerName
-            is ExtractorUri -> meta.headerName
-            else -> null
         }
     }
 
@@ -1809,49 +1809,29 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.playerEpisodeFillerHolder?.isVisible = isFiller ?: false
         playerBinding?.playerVideoTitle?.text = playerVideoTitle
-        playerBinding?.offlinePin?.isVisible = lastUsedGenerator is DownloadFileGenerator
     }
 
     @SuppressLint("SetTextI18n")
     fun setPlayerDimen(widthHeight: Pair<Int, Int>?) {
-        val resolution = widthHeight?.let { "${it.first}x${it.second}" }
-        val name = currentSelectedLink?.first?.name ?: currentSelectedLink?.second?.name
-        val title = getHeaderName()
-
-        val result = listOfNotNull(
-            title?.takeIf { showTitle && it.isNotBlank() },
-            name?.takeIf { showName && it.isNotBlank() },
-            resolution?.takeIf { showResolution && it.isNotBlank() },
-        ).joinToString(" - ")
-
-        playerBinding?.playerVideoTitleRez?.apply {
-            text = result
-            isVisible = result.isNotBlank()
+        val extra = if (widthHeight != null) {
+            val (width, height) = widthHeight
+            "- ${width}x${height}"
+        } else {
+            ""
         }
-    }
 
-    private fun updatePlayerInfo() {
-        val tracks = player.getVideoTracks()
+        val source = currentSelectedLink?.first?.name ?: currentSelectedLink?.second?.name ?: "NULL"
 
-        val videoTrack = tracks.currentVideoTrack
-        val audioTrack = tracks.currentAudioTrack
-
-        val ctx = context ?: return
-        val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
-        showMediaInfo = prefs.getBoolean(ctx.getString(R.string.show_media_info_key), false)
-
-        val videoCodec = videoTrack?.sampleMimeType?.substringAfterLast('/')?.uppercase()
-        val audioCodec = audioTrack?.sampleMimeType?.substringAfterLast('/')?.uppercase()
-        val language = listOfNotNull(
-            audioTrack?.label,
-            fromTagToLanguageName(audioTrack?.language)?.let { "[$it]" }
-        ).joinToString(" ")
-
-        val stats = arrayOf(videoCodec, audioCodec, language).filter { !it.isNullOrBlank() }.joinToString(" • ")
-
-        playerBinding?.playerVideoInfo?.apply {
-            text = stats
-            isVisible = showMediaInfo && stats.isNotBlank()
+        val title = when (titleRez) {
+            0 -> ""
+            1 -> extra
+            2 -> source
+            3 -> "$source $extra"
+            else -> ""
+        }
+        playerBinding?.playerVideoTitleRez?.apply {
+            text = title
+            isVisible = title.isNotBlank()
         }
     }
 
@@ -1890,6 +1870,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         binding = null
         super.onDestroyView()
     }
+
+    var timestampShowState = false
 
     var skipAnimator: ValueAnimator? = null
     var skipIndex = 0
@@ -1961,84 +1943,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    override fun isThereEpisodes(): Boolean {
-        val meta = allMeta
-        return !meta.isNullOrEmpty() && meta.size > 1
-    }
-
-    override fun showEpisodesOverlay() {
-        try {
-            playerBinding?.apply {
-                playerEpisodeList.setRecycledViewPool(EpisodeAdapter.sharedPool)
-                playerEpisodeList.adapter = EpisodeAdapter(
-                    false,
-                    { episodeClick ->
-                        if (episodeClick.action == ACTION_CLICK_DEFAULT) {
-                            isNextEpisode = false
-                            player.release()
-                            playerEpisodeOverlay.isGone = true
-                            episodeClick.position?.let { viewModel.loadThisEpisode(it) }
-                        }
-                    },
-                    { downloadClickEvent ->
-                        DownloadButtonSetup.handleDownloadClick(downloadClickEvent)
-                    }
-                )
-                playerEpisodeList.setLinearListLayout(
-                    isHorizontal = false,
-                    nextUp = FOCUS_SELF,
-                    nextDown = FOCUS_SELF,
-                    nextRight = FOCUS_SELF,
-                )
-                val episodes = allMeta ?: emptyList()
-                (playerEpisodeList.adapter as? EpisodeAdapter)?.submitList(episodes)
-
-                // Scroll to current episode
-                viewModel.getCurrentIndex()?.let { index ->
-                    playerEpisodeList.scrollToPosition(index)
-                    // Ensure focus on tv
-                    if (isLayout(TV)) {
-                        playerEpisodeList.post {
-                            val viewHolder =
-                                playerEpisodeList.findViewHolderForAdapterPosition(index)
-                            viewHolder?.itemView?.requestFocus()
-                            viewHolder?.itemView?.let { itemView ->
-                                itemView.isFocusableInTouchMode = true
-                                itemView.requestFocus()
-                            }
-                        }
-                    }
-                }
-
-                // update overlay season title
-                var lastTopIndex = -1
-                playerEpisodeList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                    @SuppressLint("SetTextI18n", "DefaultLocale")
-                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                        val layoutManager =
-                            recyclerView.layoutManager as? LinearLayoutManager ?: return
-                        val topIndex = layoutManager.findFirstCompletelyVisibleItemPosition()
-                        if (topIndex != RecyclerView.NO_POSITION && topIndex != lastTopIndex) {
-                            lastTopIndex = topIndex
-                            val topItem = episodes.getOrNull(topIndex)
-
-                            topItem?.let {
-                                playerEpisodeOverlayTitle.setText(
-                                    ResultViewModel2.seasonToTxt(
-                                        topItem.seasonData,
-                                        topItem.seasonIndex
-                                    )
-                                )
-                            }
-                        }
-                    }
-                })
-            }
-        } catch (e: Exception) {
-            logError(e)
-        }
-    }
-
     @SuppressLint("SetTextI18n")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -2047,11 +1951,10 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
-            showName        = settingsManager.getBoolean(ctx.getString(R.string.show_name_key), true)
-            showResolution  = settingsManager.getBoolean(ctx.getString(R.string.show_resolution_key), true)
-            showMediaInfo   = settingsManager.getBoolean(ctx.getString(R.string.show_media_info_key), false)
-            limitTitle      = settingsManager.getInt(ctx.getString(R.string.prefer_title_limit_key), 0)
+            titleRez = settingsManager.getInt(ctx.getString(R.string.prefer_limit_title_rez_key), 3)
+            limitTitle = settingsManager.getInt(ctx.getString(R.string.prefer_limit_title_key), 0)
             updateForcedEncoding(ctx)
+
             filterSubByLang =
                 settingsManager.getBoolean(getString(R.string.filter_sub_lang_key), false)
             if (filterSubByLang) {
@@ -2059,7 +1962,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     this.getString(R.string.provider_lang_key), mutableSetOf("en")
                 )
                 langFilterList = langFromPrefMedia?.mapNotNull {
-                    fromTagToEnglishLanguageName(it)?.lowercase() ?: return@mapNotNull null
+                    fromTwoLettersToLanguage(it)?.lowercase() ?: return@mapNotNull null
                 } ?: listOf()
             }
         }
@@ -2069,7 +1972,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         sync.updateUserData()
 
-        preferredAutoSelectSubtitles = getAutoSelectLanguageTagIETF()
+        preferredAutoSelectSubtitles = getAutoSelectLanguageISO639_1()
 
         if (currentSelectedLink == null) {
             viewModel.loadLinks()
@@ -2137,7 +2040,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
             safe {
                 if (currentLinks.any { link ->
-                        getLinkPriority(currentQualityProfile, link.first) >=
+                        getLinkPriority(currentQualityProfile, link) >=
                                 QualityDataHelper.AUTO_SKIP_PRIORITY
                     }
                 ) {
@@ -2157,7 +2060,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 langFilterList.forEach { lang ->
                     Log.i("subfilter", "Lang: $lang")
                     setOfSub += set.filter {
-                        it.originalName.contains(lang, ignoreCase = true) ||
+                        it.name.contains(lang, ignoreCase = true) ||
                                 it.origin != SubtitleOrigin.URL
                     }
                 }
@@ -2176,7 +2079,6 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
     }
-
 }
 
 @Suppress("DEPRECATION")

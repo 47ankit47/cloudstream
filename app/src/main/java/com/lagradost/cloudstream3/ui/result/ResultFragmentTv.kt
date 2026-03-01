@@ -14,6 +14,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -29,14 +30,12 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.services.SubscriptionWorkManager
-import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
 import com.lagradost.cloudstream3.ui.player.ExtractorLinkGenerator
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.player.NEXT_WATCH_EPISODE_PERCENTAGE
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
-import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_FOCUSED
@@ -45,7 +44,6 @@ import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRtl
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadCache
@@ -55,25 +53,21 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPres
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
+import com.lagradost.cloudstream3.utils.UIHelper
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
-import com.lagradost.cloudstream3.utils.UIHelper.populateChips
-import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
-import com.lagradost.cloudstream3.utils.UiImage
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.setTextHtml
-import com.lagradost.cloudstream3.utils.txt
 
-class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
-    BindingCreator.Inflate(FragmentResultTvBinding::inflate)
-) {
-
+class ResultFragmentTv : Fragment() {
     private lateinit var viewModel: ResultViewModel2
+    private var binding: FragmentResultTvBinding? = null
 
     override fun onDestroyView() {
+        binding = null
         updateUIEvent -= ::updateUI
         activity?.detachBackPressedCallback(this@ResultFragmentTv.toString())
         super.onDestroyView()
@@ -83,13 +77,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? {
+    ): View {
         viewModel =
             ViewModelProvider(this)[ResultViewModel2::class.java]
         viewModel.EPISODE_RANGE_SIZE = 50
         updateUIEvent += ::updateUI
 
-        return super.onCreateView(inflater, container, savedInstanceState)
+        val localBinding = FragmentResultTvBinding.inflate(inflater, container, false)
+        binding = localBinding
+        return localBinding.root
     }
 
     private fun updateUI(id: Int?) {
@@ -123,7 +119,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     private fun RecyclerView?.update(data: List<SelectData>) {
-        (this?.adapter as? SelectAdaptor?)?.submitList(data)
+        (this?.adapter as? SelectAdaptor?)?.updateSelectionList(data)
         this?.isVisible = data.size > 1
     }
 
@@ -156,14 +152,14 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultRecommendationsList.isGone = isInvalid
             resultRecommendationsHolder.isGone = isInvalid
             val matchAgainst = validApiName ?: rec?.firstOrNull()?.apiName
-            (resultRecommendationsList.adapter as? SearchAdapter)?.submitList(rec?.filter { it.apiName == matchAgainst }
+            (resultRecommendationsList.adapter as? SearchAdapter)?.updateList(rec?.filter { it.apiName == matchAgainst }
                 ?: emptyList())
 
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->
                 // very dirty selection
                 resultRecommendationsFilterSelection.isVisible = apiNames.size > 1
                 resultRecommendationsFilterSelection.update(apiNames.map {
-                    txt(
+                    com.lagradost.cloudstream3.utils.txt(
                         it
                     ) to it
                 })
@@ -192,7 +188,11 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     override fun onResume() {
-        activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+        activity?.let {
+            @Suppress("DEPRECATION")
+            it.window?.navigationBarColor =
+                it.colorFromAttribute(R.attr.primaryBlackBackground)
+        }
         afterPluginsLoadedEvent += ::reloadViewModel
         super.onResume()
     }
@@ -250,12 +250,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         }
     }
 
-    override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view, padTop = false)
-    }
-
     @SuppressLint("SetTextI18n")
-    override fun onBindingCreated(binding: FragmentResultTvBinding) {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
         // ===== setup =====
         val storedData = getStoredData() ?: return
         activity?.window?.decorView?.clearFocus()
@@ -273,7 +271,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         // ===== ===== =====
         var comingSoon = false
 
-        binding.apply {
+        binding?.apply {
             //episodesShadow.rotationX = 180.0f//if(episodesShadow.isRtl()) 180.0f else 0.0f
 
             // parallax on background
@@ -285,7 +283,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 if (!hasFocus) return@setOnFocusChangeListener
                 toggleEpisodes(false)
 
-                binding.apply {
+                binding?.apply {
                     val views = listOf(
                         resultPlayMovieButton,
                         resultPlaySeriesButton,
@@ -306,7 +304,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             redirectToEpisodes.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) return@setOnFocusChangeListener
                 toggleEpisodes(true)
-                binding.apply {
+                binding?.apply {
                     val views = listOf(
                         resultDubSelection,
                         resultSeasonSelection,
@@ -410,24 +408,24 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
             resultCastItems.setOnFocusChangeListener { _, hasFocus ->
                 // Always escape focus
-                if (hasFocus) binding.resultBookmarkButton.requestFocus()
+                if (hasFocus) binding?.resultBookmarkButton?.requestFocus()
             }
             //resultBack.setOnClickListener {
             //    activity?.popCurrentPage()
             //}
 
             resultRecommendationsList.spanCount = 8
-            resultRecommendationsList.setRecycledViewPool(SearchAdapter.sharedPool)
             resultRecommendationsList.adapter =
                 SearchAdapter(
+                    ArrayList(),
                     resultRecommendationsList,
                 ) { callback ->
-                    if (callback.action == SEARCH_ACTION_FOCUSED) {
+                    if (callback.action == SEARCH_ACTION_FOCUSED)
                         toggleEpisodes(false)
-                    } else SearchHelper.handleSearchClickCallback(callback)
+                    else
+                        SearchHelper.handleSearchClickCallback(callback)
                 }
 
-            resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
             resultEpisodes.adapter =
                 EpisodeAdapter(
                     false,
@@ -439,7 +437,8 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     }
                 )
 
-            resultCastItems.layoutManager = object : LinearListLayout(root.context) {
+            resultCastItems.layoutManager = object : LinearListLayout(view.context) {
+
                 override fun onRequestChildFocus(
                     parent: RecyclerView,
                     state: RecyclerView.State,
@@ -455,48 +454,35 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         super.onRequestChildFocus(parent, state, child, focused)
                     }
                 }
-            }.apply { setHorizontal() }
-
-            val aboveCast = listOf(
-                binding.resultEpisodesShow,
-                binding.resultBookmark,
-                binding.resultFavorite,
-                binding.resultSubscribe,
-            ).firstOrNull { it.isVisible }
-
-            resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
-            resultCastItems.adapter = ActorAdaptor(aboveCast?.id) {
-                toggleEpisodes(false)
+            }.apply {
+                setHorizontal()
             }
 
-            if (isLayout(EMULATOR)) {
-                episodesShadow.setOnClickListener {
-                    toggleEpisodes(false)
-                }
+            val aboveCast = listOf(
+                binding?.resultEpisodesShow,
+                binding?.resultBookmark,
+                binding?.resultFavorite,
+                binding?.resultSubscribe,
+            ).firstOrNull {
+                it?.isVisible == true
+            }
+            resultCastItems.adapter = ActorAdaptor(aboveCast?.id) {
+                toggleEpisodes(false)
             }
         }
 
         observeNullable(viewModel.resumeWatching) { resume ->
-            binding.apply {
+            binding?.apply {
+
                 if (resume == null) {
                     return@observeNullable
                 }
-
                 resultResumeSeries.isVisible = true
                 resultPlayMovie.isVisible = false
                 resultPlaySeries.isVisible = false
 
                 // show progress no matter if series or movie
                 resume.progress?.let { progress ->
-                    resultResumeSeriesTitle.apply {
-                        isVisible = !resume.isMovie
-                        text =
-                            if (resume.isMovie) null else context?.getNameFull(
-                                resume.result.name,
-                                resume.result.episode,
-                                resume.result.season
-                            )
-                    }
                     resultResumeSeriesProgressText.setText(progress.progressLeft)
                     resultResumeSeriesProgress.apply {
                         isVisible = true
@@ -548,16 +534,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         observe(viewModel.trailers) { trailersLinks ->
             context?.updateHasTrailers()
             if (!LoadResponse.isTrailersEnabled) return@observe
-            val extractedTrailerLinks = trailersLinks.flatMap { it.mirros }
-                .map { (extractedTrailerLink, _) -> extractedTrailerLink }
-            binding.apply {
-                resultPlayTrailer.isGone = extractedTrailerLinks.isEmpty()
+            val trailers = trailersLinks.flatMap { it.mirros }
+            binding?.apply {
+                resultPlayTrailer.isGone = trailers.isEmpty()
                 resultPlayTrailerButton.setOnClickListener {
-                    if (extractedTrailerLinks.isEmpty()) return@setOnClickListener
+                    if (trailers.isEmpty()) return@setOnClickListener
                     activity.navigate(
                         R.id.global_to_navigation_player, GeneratorPlayer.newInstance(
                             ExtractorLinkGenerator(
-                                extractedTrailerLinks,
+                                trailers,
                                 emptyList()
                             )
                         )
@@ -567,13 +552,16 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         }
 
         observe(viewModel.watchStatus) { watchType ->
-            binding.apply {
+            binding?.apply {
                 resultBookmarkText.setText(watchType.stringRes)
 
                 resultBookmarkButton.apply {
+
                     val drawable = if (watchType.stringRes == R.string.type_none) {
                         R.drawable.outline_bookmark_add_24
-                    } else R.drawable.ic_baseline_bookmark_24
+                    } else {
+                        R.drawable.ic_baseline_bookmark_24
+                    }
                     setIconResource(drawable)
 
                     setOnClickListener { view ->
@@ -591,13 +579,19 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         }
 
         observeNullable(viewModel.favoriteStatus) { isFavorite ->
-            binding.resultFavorite.isVisible = isFavorite != null
-            binding.resultFavoriteButton.apply {
+
+            binding?.resultFavorite?.isVisible = isFavorite != null
+
+            binding?.resultFavoriteButton?.apply {
+
                 if (isFavorite == null) return@observeNullable
 
                 val drawable = if (isFavorite) {
                     R.drawable.ic_baseline_favorite_24
-                } else R.drawable.ic_baseline_favorite_border_24
+                } else {
+                    R.drawable.ic_baseline_favorite_border_24
+                }
+
                 setIconResource(drawable)
 
                 setOnClickListener {
@@ -606,13 +600,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
                         val message = if (newStatus) {
                             R.string.favorite_added
-                        } else R.string.favorite_removed
+                        } else {
+                            R.string.favorite_removed
+                        }
 
                         val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                            ?: txt(R.string.no_data)
+                            ?: com.lagradost.cloudstream3.utils.txt(R.string.no_data)
                                 .asStringNull(context) ?: ""
                         CommonActivity.showToast(
-                            txt(
+                            com.lagradost.cloudstream3.utils.txt(
                                 message,
                                 name
                             ), Toast.LENGTH_SHORT
@@ -621,22 +617,28 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 }
             }
 
-            binding.resultFavoriteText.apply {
+            binding?.resultFavoriteText?.apply {
                 val text = if (isFavorite == true) {
                     R.string.unfavorite
-                } else R.string.favorite
+                } else {
+                    R.string.favorite
+                }
                 setText(text)
             }
         }
 
         observeNullable(viewModel.subscribeStatus) { isSubscribed ->
-            binding.resultSubscribe.isVisible = isSubscribed != null && isLayout(EMULATOR)
-            binding.resultSubscribeButton.apply {
+            binding?.resultSubscribe?.isVisible = isSubscribed != null && isLayout(EMULATOR)
+            binding?.resultSubscribeButton?.apply {
+
                 if (isSubscribed == null) return@observeNullable
 
                 val drawable = if (isSubscribed) {
                     R.drawable.ic_baseline_notifications_active_24
-                } else R.drawable.baseline_notifications_none_24
+                } else {
+                    R.drawable.baseline_notifications_none_24
+                }
+
                 setIconResource(drawable)
 
                 setOnClickListener {
@@ -647,13 +649,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                             // Kinda icky to have this here, but it works.
                             SubscriptionWorkManager.enqueuePeriodicWork(context)
                             R.string.subscription_new
-                        } else R.string.subscription_deleted
+                        } else {
+                            R.string.subscription_deleted
+                        }
 
                         val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                            ?: txt(R.string.no_data)
+                            ?: com.lagradost.cloudstream3.utils.txt(R.string.no_data)
                                 .asStringNull(context) ?: ""
                         CommonActivity.showToast(
-                            txt(
+                            com.lagradost.cloudstream3.utils.txt(
                                 message,
                                 name
                             ), Toast.LENGTH_SHORT
@@ -661,10 +665,12 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     }
                 }
 
-                binding.resultSubscribeText.apply {
+                binding?.resultSubscribeText?.apply {
                     val text = if (isSubscribed) {
                         R.string.action_unsubscribe
-                    } else R.string.action_subscribe
+                    } else {
+                        R.string.action_subscribe
+                    }
                     setText(text)
                 }
             }
@@ -675,8 +681,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 return@observeNullable
             }
 
-            binding.apply {
+            binding?.apply {
+
                 (data as? Resource.Success)?.value?.let { (_, ep) ->
+
                     resultPlayMovieButton.setOnClickListener {
                         viewModel.handleAction(
                             EpisodeClickEvent(ACTION_CLICK_DEFAULT, ep)
@@ -690,9 +698,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     }
 
                     resultPlayMovie.isVisible = !comingSoon && resultResumeSeries.isGone
-                    if (comingSoon) {
+                    if (comingSoon)
                         resultBookmarkButton.requestFocus()
-                    } else resultPlayMovieButton.requestFocus()
+                    else
+                        resultPlayMovieButton.requestFocus()
 
                     // Stops last button right focus
                     resultSearchButton.nextFocusRightId = R.id.result_search_Button
@@ -761,26 +770,26 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
 
         observeNullable(viewModel.episodesCountText) { count ->
-            binding.resultEpisodesText.setText(count)
+            binding?.resultEpisodesText.setText(count)
         }
 
         observe(viewModel.selectedRangeIndex) { selected ->
-            binding.resultRangeSelection.select(selected)
+            binding?.resultRangeSelection.select(selected)
         }
         observe(viewModel.selectedSeasonIndex) { selected ->
-            binding.resultSeasonSelection.select(selected)
+            binding?.resultSeasonSelection.select(selected)
         }
         observe(viewModel.selectedDubStatusIndex) { selected ->
-            binding.resultDubSelection.select(selected)
+            binding?.resultDubSelection.select(selected)
         }
         observe(viewModel.rangeSelections) {
-            binding.resultRangeSelection.update(it)
+            binding?.resultRangeSelection.update(it)
         }
         observe(viewModel.dubSubSelections) {
-            binding.resultDubSelection.update(it)
+            binding?.resultDubSelection.update(it)
         }
         observe(viewModel.seasonSelections) {
-            binding.resultSeasonSelection.update(it)
+            binding?.resultSeasonSelection.update(it)
         }
         observe(viewModel.recommendations) { recommendations ->
             setRecommendations(recommendations, null)
@@ -788,7 +797,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
         if (isLayout(TV)) {
             observe(viewModel.episodeSynopsis) { description ->
-                context?.let { ctx ->
+                view.context?.let { ctx ->
                     val builder: AlertDialog.Builder =
                         AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
                     builder.setMessage(description.html())
@@ -805,11 +814,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         var hasLoadedEpisodesOnce = false
         observeNullable(viewModel.episodes) { episodes ->
             if (episodes == null) return@observeNullable
-            binding.apply {
-                if (comingSoon) resultBookmarkButton.requestFocus()
+
+            binding?.apply {
+
+                if (comingSoon)
+                    resultBookmarkButton.requestFocus()
 
                 //    resultEpisodeLoading.isVisible = episodes is Resource.Loading
                 if (episodes is Resource.Success) {
+
                     val lastWatchedIndex = episodes.value.indexOfLast { ep ->
                         ep.getWatchProgress() >= NEXT_WATCH_EPISODE_PERCENTAGE.toFloat() / 100.0f || ep.videoWatchState == VideoWatchState.Watched
                     }
@@ -852,14 +865,14 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     }
 
 
-                    (resultEpisodes.adapter as? EpisodeAdapter)?.submitList(episodes.value)
+                    (resultEpisodes.adapter as? EpisodeAdapter)?.updateList(episodes.value)
                 }
             }
         }
 
         observeNullable(viewModel.page) { data ->
             if (data == null) return@observeNullable
-            binding.apply {
+            binding?.apply {
                 when (data) {
                     is Resource.Success -> {
                         val d = data.value
@@ -889,7 +902,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                                         Integer.MAX_VALUE
                                     } else 10
                                 } else {
-                                    context?.let { ctx ->
+                                    view.context?.let { ctx ->
                                         val builder: AlertDialog.Builder =
                                             AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
                                         builder.setMessage(d.plotText.asString(ctx).html())
@@ -909,27 +922,20 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                             R.drawable.profile_bg_red,
                             R.drawable.profile_bg_teal
                         ).random()
+                        //Change poster crop area to 20% from Top
+                        backgroundPoster.cropYCenterOffsetPct = 0.20F
 
                         backgroundPoster.loadImage(d.posterBackgroundImage) {
                             error { getImageFromDrawable(context ?: return@error null, error) }
                         }
-
-                        bindLogo(
-                            url = d.logoUrl,
-                            headers = d.posterHeaders,
-                            titleView = resultTitle,
-                            logoView = backgroundPosterWatermarkBadgeHolder
-                        )
-
                         comingSoon = d.comingSoon
                         resultTvComingSoon.isVisible = d.comingSoon
 
-                        populateChips(resultTag, d.tags)
-                        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(root.context)
-                        val showCast = prefs.getBoolean(root.context.getString(R.string.show_cast_in_details_key), true)
-
-                        resultCastItems.isGone = !showCast || d.actors.isNullOrEmpty()
-                        (resultCastItems.adapter as? ActorAdaptor)?.submitList(if (showCast) d.actors else emptyList())
+                        UIHelper.populateChips(resultTag, d.tags)
+                        resultCastItems.isGone = d.actors.isNullOrEmpty()
+                        (resultCastItems.adapter as? ActorAdaptor)?.updateList(
+                            d.actors ?: emptyList()
+                        )
 
                         if (d.contentRatingText == null) {
                             // If there is no rating to display, we don't want an empty gap
@@ -941,7 +947,9 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         }
                     }
 
-                    is Resource.Loading -> {}
+                    is Resource.Loading -> {
+
+                    }
 
                     is Resource.Failure -> {
                         resultErrorText.text =

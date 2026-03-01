@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
@@ -9,12 +10,6 @@ import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
 import java.net.URI
-
-class Techinmind: GDMirrorbot() {
-    override var name = "Techinmind Cloud AIO"
-    override var mainUrl = "https://stream.techinmind.space"
-    override var requiresReferer = true
-}
 
 open class GDMirrorbot : ExtractorApi() {
     override var name = "GDMirrorbot"
@@ -27,83 +22,67 @@ open class GDMirrorbot : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ) {
-        val (sid, host) = if (!url.contains("key=")) {
-            Pair(url.substringAfterLast("embed/"), getBaseUrl(app.get(url).url))
-        } else {
-            var pageText = app.get(url).text
-            val finalId = Regex("""FinalID\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
-            val myKey = Regex("""myKey\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
-            val idType = Regex("""idType\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1) ?: "imdbid"
-            val baseUrl = Regex("""let\s+baseUrl\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
-            val hostUrl = baseUrl?.let { getBaseUrl(it) }
+        val host = getBaseUrl(app.get(url).url)
+        val embedId = url.substringAfterLast("/")
+        val postData = mapOf("sid" to embedId)
 
-            if (finalId != null && myKey != null) {
-                val apiUrl = if (url.contains("/tv/")) {
-                    val season = Regex("""/tv/\d+/(\d+)/""").find(url)?.groupValues?.get(1) ?: "1"
-                    val episode = Regex("""/tv/\d+/\d+/(\d+)""").find(url)?.groupValues?.get(1) ?: "1"
-                    "$mainUrl/myseriesapi?tmdbid=$finalId&season=$season&epname=$episode&key=$myKey"
-                } else {
-                    "$mainUrl/mymovieapi?$idType=$finalId&key=$myKey"
-                }
-                pageText = app.get(apiUrl).text
-            }
+        val responseJson = app.post("$host/embedhelper.php", data = postData).text
+        val jsonElement = JsonParser.parseString(responseJson)
+        if (!jsonElement.isJsonObject) return
 
-            val jsonElement = JsonParser.parseString(pageText)
-            if (!jsonElement.isJsonObject) return
-            val jsonObject = jsonElement.asJsonObject
-
-            val embedId = url.substringAfterLast("/")
-            val sidValue = jsonObject["data"]?.asJsonArray
-                ?.takeIf { it.size() > 0 }
-                ?.get(0)?.asJsonObject
-                ?.get("fileslug")?.asString
-                ?.takeIf { it.isNotBlank() } ?: embedId
-
-            Pair(sidValue, hostUrl)
-        }
-
-        val postData = mapOf("sid" to sid)
-        val responseText = app.post("$host/embedhelper.php", data = postData).text
-
-        val rootElement = JsonParser.parseString(responseText)
-        if (!rootElement.isJsonObject) return
-        val root = rootElement.asJsonObject
-
+        val root = jsonElement.asJsonObject
         val siteUrls = root["siteUrls"]?.asJsonObject ?: return
         val siteFriendlyNames = root["siteFriendlyNames"]?.asJsonObject
 
-        val decodedMresult = when {
-            root["mresult"]?.isJsonObject == true -> root["mresult"]!!.asJsonObject
-            root["mresult"]?.isJsonPrimitive == true -> try {
-                base64Decode(root["mresult"]!!.asString)
-                    .let { JsonParser.parseString(it).asJsonObject }
-            } catch (e: Exception) {
-                Log.e("GDMirrorbot", "Failed to decode mresult: $e")
-                return
+        val decodedMresult: JsonObject = when {
+            root["mresult"]?.isJsonObject == true -> {
+                root["mresult"]?.asJsonObject!!
+            }
+            root["mresult"]?.isJsonPrimitive == true -> {
+                val mresultBase64 = root["mresult"]?.asString ?: return
+                try {
+                    val jsonStr = base64Decode(mresultBase64)
+                    JsonParser.parseString(jsonStr).asJsonObject
+                } catch (e: Exception) {
+                    Log.e("Error:", "Failed to decode mresult base64: $e")
+                    return
+                }
             }
             else -> return
         }
 
-        siteUrls.keySet().intersect(decodedMresult.keySet()).forEach { key ->
-            val base = siteUrls[key]?.asString?.trimEnd('/') ?: return@forEach
-            val path = decodedMresult[key]?.asString?.trimStart('/') ?: return@forEach
-            val fullUrl = "$base/$path"
-            val friendlyName = siteFriendlyNames?.get(key)?.asString ?: key
+        val commonKeys = siteUrls.keySet().intersect(decodedMresult.keySet())
 
+        for (key in commonKeys) {
+            val base = siteUrls[key]?.asString?.trimEnd('/') ?: continue
+            val path = decodedMresult[key]?.asString?.trimStart('/') ?: continue
+            val fullUrl = "$base/$path"
+
+            val friendlyName = siteFriendlyNames?.get(key)?.asString ?: key
             try {
                 when (friendlyName) {
-                    "StreamHG","EarnVids" -> VidHidePro().getUrl(fullUrl, referer, subtitleCallback, callback)
-                    "RpmShare", "UpnShare", "StreamP2p" -> VidStack().getUrl(fullUrl, referer, subtitleCallback, callback)
-                    else -> loadExtractor(fullUrl, referer ?: mainUrl, subtitleCallback, callback)
+                    "EarnVids" -> {
+                        VidhideExtractor().getUrl(fullUrl, referer, subtitleCallback, callback)
+                    }
+                    "StreamHG" -> {
+                        VidHidePro().getUrl(fullUrl, referer, subtitleCallback, callback)
+                    }
+                    "RpmShare", "UpnShare", "StreamP2p" -> {
+                        VidStack().getUrl(fullUrl, referer, subtitleCallback, callback)
+                    }
+                    else -> {
+                        loadExtractor(fullUrl, referer ?: mainUrl, subtitleCallback, callback)
+                    }
                 }
             } catch (e: Exception) {
-                Log.e("GDMirrorbot", "Failed to extract from $friendlyName at $fullUrl: $e")
+                Log.e("Error:", "Failed to extract from $friendlyName at $fullUrl")
+                continue
             }
         }
+
     }
 
     private fun getBaseUrl(url: String): String {
         return URI(url).let { "${it.scheme}://${it.host}" }
     }
 }
-

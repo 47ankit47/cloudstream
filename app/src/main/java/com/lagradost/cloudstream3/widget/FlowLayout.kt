@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
 import android.view.ViewGroup
-import androidx.core.content.withStyledAttributes
 import androidx.core.view.isVisible
 import androidx.core.view.marginEnd
 import com.lagradost.cloudstream3.R
@@ -20,9 +19,9 @@ class FlowLayout : ViewGroup {
 
     @SuppressLint("CustomViewStyleable")
     internal constructor(c: Context, attrs: AttributeSet?) : super(c, attrs) {
-        c.withStyledAttributes(attrs, R.styleable.FlowLayout_Layout) {
-            itemSpacing = getDimensionPixelSize(R.styleable.FlowLayout_Layout_itemSpacing, 0)
-        }
+        val t = c.obtainStyledAttributes(attrs, R.styleable.FlowLayout_Layout)
+        itemSpacing = t.getDimensionPixelSize(R.styleable.FlowLayout_Layout_itemSpacing, 0)
+        t.recycle()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -105,9 +104,9 @@ class FlowLayout : ViewGroup {
 
         @SuppressLint("CustomViewStyleable")
         internal constructor(c: Context, attrs: AttributeSet?) : super(c, attrs) {
-            c.withStyledAttributes(attrs, R.styleable.FlowLayout_Layout) {
-                spacing = 0
-            }
+            val t = c.obtainStyledAttributes(attrs, R.styleable.FlowLayout_Layout)
+            spacing = 0//t.getDimensionPixelSize(R.styleable.FlowLayout_Layout_itemSpacing, 0);
+            t.recycle()
         }
 
         internal constructor(width: Int, height: Int) : super(width, height) {

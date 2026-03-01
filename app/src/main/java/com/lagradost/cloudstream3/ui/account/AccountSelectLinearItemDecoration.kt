@@ -11,4 +11,5 @@ class AccountSelectLinearItemDecoration(private val size: Int) : RecyclerView.It
         layoutParams.height = size
         view.layoutParams = layoutParams
     }
+
 }

@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="20dp"
+    android:gravity="center"
+    android:background="#1B1C2A">
+
+    <!-- Logo -->
+    <ImageView
+        android:id="@+id/ivLogo"
+        android:layout_width="120dp"
+        android:layout_height="120dp"
+        android:layout_marginBottom="30dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/app_logo" />
+
+    <TextView
+        android:id="@+id/tvMissionApp"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="MissionApp"
+        android:textSize="24sp"
+        android:textColor="#FFFFFF"
+        android:layout_marginBottom="20dp"/>
+
+    <!-- Member Login Text -->
+    <TextView
+        android:id="@+id/tvMemberLogin"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Member Login"
+        android:textSize="18sp"
+        android:textColor="#FFFFFF"
+        android:layout_marginBottom="20dp"/>
+
+
+
+    <!-- Username Input -->
+    <EditText
+        android:id="@+id/etUsername"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Username/Mobile Number"
+        android:padding="12dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:textSize="16sp"
+        android:textColor="#000000"
+        android:textColorHint="#000000"
+        android:background="@drawable/rounded_edittext"
+        android:drawableStart="@drawable/ic_user"
+        android:drawablePadding="10dp"/>
+
+
+    <!-- Password Input with Eye Icon -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/rounded_edittext"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:layout_marginTop="10dp">
+
+        <ImageView
+            android:id="@+id/ivEye"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_eye"
+            android:padding="5dp"/>
+
+        <EditText
+            android:id="@+id/etPassword"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:hint="Password"
+            android:inputType="textPassword"
+            android:padding="12dp"
+            android:paddingStart="5dp"
+            android:paddingEnd="10dp"
+            android:textSize="16sp"
+            android:textColor="#000000"
+            android:textColorHint="#000000"
+            android:background="@android:color/transparent"/>
+
+
+
+    </LinearLayout>
+
+    <!-- Remember Me Checkbox -->
+    <CheckBox
+        android:id="@+id/rememberMeCheckBox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Accept Terms"
+        android:textSize="16sp"
+        android:textColor="#FFFFFF"
+        android:layout_marginTop="10dp"
+        android:visibility="gone"/>
+
+
+    <!-- Add this Button somewhere in activity_login.xml (wrap into your existing layout) -->
+    <Button
+        android:id="@+id/btnUseSaved"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Use saved credentials"
+        android:visibility="gone"
+        android:layout_marginTop="8dp"
+        />
+
+
+    <!-- Login Button -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnLogin"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Login"
+        android:textSize="18sp"
+        android:padding="12dp"
+        android:textColor="#ffffff"
+        android:backgroundTint="@color/purple_700"
+        style="@style/Widget.MaterialComponents.Button"
+        android:layout_marginTop="20dp"/>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRegister"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Register"
+        android:textSize="18sp"
+        android:padding="9dp"
+        android:textColor="#ffffff"
+        android:backgroundTint="@color/colorPrimaryGreen"
+        style="@style/Widget.MaterialComponents.Button"
+        android:layout_marginTop="15dp"/>
+
+
+
+
+
+
+</LinearLayout>
